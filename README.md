@@ -19,3 +19,6 @@
 ## Author
 **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps  
 [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security)
+
+## GitHub Code Scanning Output
+![Code Scanning Results](docs/code-scanning-results.png)
