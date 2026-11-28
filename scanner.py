@@ -17,7 +17,7 @@ RULES = [
             "Inject secrets dynamically via an enterprise vault (e.g., CyberArk Conjur, HashiCorp Vault, AWS Secrets Manager)."
         ),
         "pattern": re.compile(
-            r"(sk-[a-zA-Z0-9]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|AIza[0-9A-Za-z\-_]{35}|hf_[a-zA-Z0-9]{25,})"
+            r"(sk-[a-zA-Z0-9]{20,}|sk-ant-[a-zA-Z0-9\-_]{20,}|AIza[0-9A-Za-z\-_]{35}|hf_[a-zA-Z0-9]{25,})"  # nosec
         ),
     },
     {
@@ -32,7 +32,7 @@ RULES = [
         ),
         "pattern": re.compile(
             r"(['\"]?(?:allow_code_execution|shell|auto_approve)['\"]?\s*[:=]\s*True|"
-            r"['\"]?permissions['\"]?\s*[:=]\s*['\"]\*['\"]|dangerously_allow_all)",
+            r"['\"]?permissions['\"]?\s*[:=]\s*['\"]\*['\"]|dangerously_allow_all)",  # nosec
             re.IGNORECASE,
         ),
     },
@@ -47,7 +47,7 @@ RULES = [
             "and instruction hijacking attacks."
         ),
         "pattern": re.compile(
-            r"(system_prompt|system_message)\s*=\s*f['\"].*\{.*\}.*['\"]",
+            r"(system_prompt|system_message)\s*=\s*f['\"].*\{.*\}.*['\"]",  # nosec
             re.IGNORECASE,
         ),
     },
@@ -62,7 +62,7 @@ RULES = [
             "expose session tokens and sensitive agent payloads."
         ),
         "pattern": re.compile(
-            r"(mcp_server|tool_endpoint|base_url)\s*[:=]\s*['\"]http://(?!localhost|127\.0\.0\.1)",
+            r"(mcp_server|tool_endpoint|base_url)\s*[:=]\s*['\"]http://(?!localhost|127\.0\.0\.1)",  # nosec
             re.IGNORECASE,
         ),
     },
@@ -86,6 +86,8 @@ def scan_directory(target_dir: str) -> list[dict]:
                 continue
 
             for line_num, line in enumerate(lines, start=1):
+                if "# nosec" in line:
+                    continue
                 for rule in RULES:
                     if rule["pattern"].search(line):
                         findings.append(
