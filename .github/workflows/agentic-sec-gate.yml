@@ -34,6 +34,8 @@ jobs:
 
       - name: Run incremental gate on Pull Request
         if: github.event_name == 'pull_request'
+        id: pr_gate
+        continue-on-error: true
         run: |
           python scanner.py \
             --diff-only \
@@ -43,6 +45,8 @@ jobs:
 
       - name: Run full gate on main / tag
         if: github.event_name != 'pull_request'
+        id: full_gate
+        continue-on-error: true
         run: |
           python scanner.py \
             --path . \
@@ -65,3 +69,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: ai-sec-results.sarif
+
+      - name: Enforce gate failure if blocking findings were detected
+        if: steps.pr_gate.outcome == 'failure' || steps.full_gate.outcome == 'failure'
+        run: exit 1

@@ -1,16 +1,22 @@
-version: 2.0
 fail_on:
   - CRITICAL
   - HIGH
+
 ignore_paths:
+  - examples/
   - tests/
-  - mocks/
-  - docs/
+
 rules:
   AI-NHI-001:
     enabled: true
     severity: CRITICAL
   AI-AGT-002:
+    enabled: true
+    severity: HIGH
+  AI-MCP-005:
+    enabled: true
+    severity: HIGH
+  AI-RAG-006:
     enabled: true
     severity: HIGH
   AI-PRM-003:
