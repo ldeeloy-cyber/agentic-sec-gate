@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """
-agentic-sec-gate (v2.0-dev) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
+agentic-sec-gate (v2.0.0-dev) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
 Zero external dependencies required (Python standard library only).
-Supports .agentic-sec.yml configuration and --diff-only incremental scanning via Git.
+Sprint 1: .agentic-sec.yml configuration & --diff-only incremental scanning via Git.
+Sprint 2: Python AST taint tracking for prompt injection & excessive agent agency sinks.
 """
 
 import argparse
+import ast
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Any, Set, Optional
+from typing import Dict, List, Any, Set, Optional, Tuple
 
 VERSION = "2.0.0-dev"
 CONFIG_FILENAME = ".agentic-sec.yml"
@@ -36,6 +38,23 @@ SEVERITY_TO_SARIF_LEVEL = {
 }
 
 DEFAULT_FAIL_SEVERITIES = {"CRITICAL", "HIGH"}
+
+TAINT_SOURCE_NAMES = {
+    "user_message", "user_input", "event_payload", "payload",
+    "prompt", "query", "request_data", "body", "message", "text"
+}
+
+TAINT_SOURCE_CALLS = {
+    "input", "get", "getenv"
+}
+
+PROMPT_SINKS = {
+    "system_prompt", "system_message", "instructions"
+}
+
+AGENT_TOOL_SINKS = {
+    "ShellTool", "BashProcess", "PythonREPLTool"
+}
 
 BASE_RULES: List[Dict[str, Any]] = [
     {
@@ -113,7 +132,6 @@ BASE_RULES: List[Dict[str, Any]] = [
 
 
 def _parse_simple_yaml(raw_text: str) -> Dict[str, Any]:
-    """Lightweight fallback YAML parser for simple lists and rule maps without external deps."""
     cfg: Dict[str, Any] = {"fail_on": [], "ignore_paths": [], "rules": {}}
     section: Optional[str] = None
     current_rule: Optional[str] = None
@@ -128,10 +146,7 @@ def _parse_simple_yaml(raw_text: str) -> Dict[str, Any]:
         if indent == 0 and stripped.endswith(":"):
             key = stripped[:-1].strip()
             current_rule = None
-            if key in ("fail_on", "ignore_paths", "rules"):
-                section = key
-            else:
-                section = None
+            section = key if key in ("fail_on", "ignore_paths", "rules") else None
             continue
 
         if section in ("fail_on", "ignore_paths") and stripped.startswith("- "):
@@ -202,7 +217,6 @@ def is_ignored_path(rel_posix_path: str, ignore_paths: List[str]) -> bool:
 
 
 def get_diff_files(repo_root: Path) -> List[Path]:
-    """Returns modified/added file paths from Git diff, falling back gracefully if unavailable."""
     commands = [
         ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
         ["git", "diff", "--name-only", "--diff-filter=ACMR", "--cached"],
@@ -269,6 +283,141 @@ def iter_target_files(
     return sorted(set(filtered))
 
 
+def _expr_uses_taint(node: Optional[ast.AST], tainted: Set[str]) -> bool:
+    if node is None:
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in tainted or node.id.lower() in TAINT_SOURCE_NAMES
+    if isinstance(node, ast.JoinedStr):
+        return any(_expr_uses_taint(v, tainted) for v in node.values)
+    if isinstance(node, ast.FormattedValue):
+        return _expr_uses_taint(node.value, tainted)
+    if isinstance(node, ast.BinOp):
+        return _expr_uses_taint(node.left, tainted) or _expr_uses_taint(node.right, tainted)
+    if isinstance(node, ast.Attribute):
+        return _expr_uses_taint(node.value, tainted)
+    if isinstance(node, ast.Subscript):
+        return _expr_uses_taint(node.value, tainted) or _expr_uses_taint(node.slice, tainted)
+    if isinstance(node, ast.Call):
+        func_name = ""
+        if isinstance(node.func, ast.Name):
+            func_name = node.func.id
+        elif isinstance(node.func, ast.Attribute):
+            func_name = node.func.attr
+        if func_name in TAINT_SOURCE_CALLS:
+            return True
+        if _expr_uses_taint(node.func, tainted):
+            return True
+        return any(_expr_uses_taint(arg, tainted) for arg in node.args) or any(
+            _expr_uses_taint(kw.value, tainted) for kw in node.keywords
+        )
+    return any(_expr_uses_taint(child, tainted) for child in ast.iter_child_nodes(node))
+
+
+def _extract_target_names(target: ast.AST) -> List[str]:
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: List[str] = []
+        for elt in target.elts:
+            names.extend(_extract_target_names(elt))
+        return names
+    return []
+
+
+def _scan_python_ast(
+    content: str,
+    rel_path: str,
+    lines: List[str],
+    rules_by_id: Dict[str, Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    ast_findings: List[Dict[str, Any]] = []
+    try:
+        tree = ast.parse(content, filename=rel_path)
+    except SyntaxError:
+        return ast_findings
+
+    def add_finding(rule_id: str, lineno: int) -> None:
+        rule = rules_by_id.get(rule_id)
+        if not rule or lineno < 1 or lineno > len(lines):
+            return
+        line_text = lines[lineno - 1]
+        if "# nosec" in line_text or "// nosec" in line_text:
+            return
+        ast_findings.append({
+            "rule_id": rule["id"],
+            "rule_name": rule["name"],
+            "severity": rule["severity"],
+            "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
+            "cvss_score": rule["cvss_score"],
+            "framework": rule["framework"],
+            "message": rule["short_description"],
+            "file": rel_path,
+            "line": lineno,
+            "snippet": line_text.strip()[:160],
+        })
+
+    def analyze_body(stmts: List[ast.stmt], initial_taint: Set[str]) -> None:
+        tainted: Set[str] = set(initial_taint)
+        for stmt in stmts:
+            lineno = getattr(stmt, "lineno", 1)
+
+            if isinstance(stmt, ast.Assign):
+                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
+                for tgt in stmt.targets:
+                    t_names = _extract_target_names(tgt)
+                    for t_name in t_names:
+                        if t_name.lower() in PROMPT_SINKS and rhs_tainted:
+                            add_finding("AI-PRM-003", lineno)
+                        if rhs_tainted:
+                            tainted.add(t_name)
+                        elif t_name in tainted:
+                            tainted.discard(t_name)
+
+            elif isinstance(stmt, ast.AnnAssign):
+                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
+                t_names = _extract_target_names(stmt.target)
+                for t_name in t_names:
+                    if t_name.lower() in PROMPT_SINKS and rhs_tainted:
+                        add_finding("AI-PRM-003", lineno)
+                    if rhs_tainted:
+                        tainted.add(t_name)
+
+            for sub_node in ast.walk(stmt):
+                if isinstance(sub_node, ast.Call):
+                    callee = ""
+                    if isinstance(sub_node.func, ast.Name):
+                        callee = sub_node.func.id
+                    elif isinstance(sub_node.func, ast.Attribute):
+                        callee = sub_node.func.attr
+                    if callee in AGENT_TOOL_SINKS:
+                        add_finding("AI-AGT-002", getattr(sub_node, "lineno", lineno))
+
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                fn_taint = set(tainted)
+                for arg in stmt.args.args + stmt.args.kwonlyargs:
+                    if arg.arg.lower() in TAINT_SOURCE_NAMES:
+                        fn_taint.add(arg.arg)
+                analyze_body(stmt.body, fn_taint)
+            elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                analyze_body(stmt.body, set(tainted))
+                if getattr(stmt, "orelse", None):
+                    analyze_body(stmt.orelse, set(tainted))
+            elif isinstance(stmt, ast.With):
+                analyze_body(stmt.body, set(tainted))
+            elif isinstance(stmt, ast.Try):
+                analyze_body(stmt.body, set(tainted))
+                for handler in stmt.handlers:
+                    analyze_body(handler.body, set(tainted))
+                if stmt.orelse:
+                    analyze_body(stmt.orelse, set(tainted))
+                if stmt.finalbody:
+                    analyze_body(stmt.finalbody, set(tainted))
+
+    analyze_body(tree.body, set())
+    return ast_findings
+
+
 def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     try:
@@ -281,26 +430,42 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
     except ValueError:
         rel_path = file_path.as_posix()
 
-    for line_num, line in enumerate(content.splitlines(), start=1):
+    lines = content.splitlines()
+    seen: Set[Tuple[str, str, int]] = set()
+
+    for line_num, line in enumerate(lines, start=1):
         if "# nosec" in line or "// nosec" in line:
             continue
 
         for rule in active_rules:
             for pattern in rule["patterns"]:
                 if pattern.search(line):
-                    findings.append({
-                        "rule_id": rule["id"],
-                        "rule_name": rule["name"],
-                        "severity": rule["severity"],
-                        "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
-                        "cvss_score": rule["cvss_score"],
-                        "framework": rule["framework"],
-                        "message": rule["short_description"],
-                        "file": rel_path,
-                        "line": line_num,
-                        "snippet": line.strip()[:160],
-                    })
+                    key = (rule["id"], rel_path, line_num)
+                    if key not in seen:
+                        seen.add(key)
+                        findings.append({
+                            "rule_id": rule["id"],
+                            "rule_name": rule["name"],
+                            "severity": rule["severity"],
+                            "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
+                            "cvss_score": rule["cvss_score"],
+                            "framework": rule["framework"],
+                            "message": rule["short_description"],
+                            "file": rel_path,
+                            "line": line_num,
+                            "snippet": line.strip()[:160],
+                        })
                     break
+
+    if file_path.suffix.lower() == ".py":
+        rules_by_id = {r["id"]: r for r in active_rules}
+        for ast_item in _scan_python_ast(content, rel_path, lines, rules_by_id):
+            key = (ast_item["rule_id"], ast_item["file"], ast_item["line"])
+            if key not in seen:
+                seen.add(key)
+                findings.append(ast_item)
+
+    findings.sort(key=lambda x: (x["file"], x["line"], x["rule_id"]))
     return findings
 
 
