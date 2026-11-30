@@ -22,3 +22,6 @@
 
 ## GitHub Code Scanning Output
 ![Code Scanning Results](docs/code-scanning-results.png)
+
+## GitHub Code Scanning Output
+![Code Scanning Results](docs/code-scanning-results.png)
