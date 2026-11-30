@@ -4,6 +4,7 @@ agentic-sec-gate (v2.0.0-dev) — CI/CD & Non-Human Identity (NHI) Security Gate
 Zero external dependencies required (Python standard library only).
 Sprint 1: .agentic-sec.yml configuration & --diff-only incremental scanning via Git.
 Sprint 2: Python AST taint tracking for prompt injection & excessive agent agency sinks.
+Sprint 3: MCP/RAG manifest security checks (AI-MCP-005, AI-RAG-006) & --ai-bom inventory export.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Set, Optional, Tuple
 
@@ -55,6 +57,15 @@ PROMPT_SINKS = {
 AGENT_TOOL_SINKS = {
     "ShellTool", "BashProcess", "PythonREPLTool"
 }
+
+MODEL_REGEX = re.compile(
+    r"""\b(?:gpt-4o(?:-mini)?|gpt-4(?:-turbo)?|gpt-3\.5-turbo|o[134](?:-mini)?|claude-(?:3(?:[-.]5|[-.]7)?|4)(?:-(?:sonnet|opus|haiku))?|gemini-(?:1\.5|2\.0|2\.5)(?:-(?:pro|flash))?|llama-?3(?:\.[123])?-\d+b|mistral-(?:large|medium|small|nemo)|qwen-?(?:2\.5|3)-\d+b|deepseek-(?:chat|coder|r1))\b""",
+    re.IGNORECASE,
+)
+
+MCP_ENDPOINT_REGEX = re.compile(
+    r"""https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/?=&%-]*)?""",
+)
 
 BASE_RULES: List[Dict[str, Any]] = [
     {
@@ -126,6 +137,40 @@ BASE_RULES: List[Dict[str, Any]] = [
         "patterns": [
             re.compile(r"""(?i)(mcp_server|mcp_url|mcp_endpoint|tool_endpoint|agent_endpoint)\s*[:=]\s*['"]http://[^'"]+['"]"""),
             re.compile(r"""(?i)['"]url['"]\s*:\s*['"]http://[^'"]*mcp[^'"]*['"]"""),
+        ],
+    },
+    {
+        "id": "AI-MCP-005",
+        "name": "UnpinnedMCPServerOrWildcardBind",
+        "severity": "HIGH",
+        "cvss_score": "8.1",
+        "framework": "OWASP LLM07 / MCP Supply Chain",
+        "short_description": "MCP server command unpinned or bound to all interfaces (0.0.0.0)",
+        "full_description": (
+            "Running MCP servers via unpinned package runners (e.g., npx/uvx without a pinned version) or binding "
+            "MCP/agent listeners to 0.0.0.0 increases supply-chain and unintended exposure risks. "
+            "Pin exact versions/digests and bind internal listeners to loopback or private interfaces."
+        ),
+        "patterns": [
+            re.compile(r"""(?i)['"]?(npx|uvx)['"]?\s*,?\s*['"]?-y['"]?\s*,?\s*['"]?@?mcp-[a-z0-9_-]+['"]?(?!@[\d.]+)"""),
+            re.compile(r"""(?i)(mcp|server|host|bind).*0\.0\.0\.0"""),
+        ],
+    },
+    {
+        "id": "AI-RAG-006",
+        "name": "InsecureVectorStoreOrRAGConnector",
+        "severity": "HIGH",
+        "cvss_score": "7.5",
+        "framework": "OWASP LLM08 / Vector & Embedding Stores",
+        "short_description": "Vector database or RAG store configured over unencrypted HTTP or missing auth",
+        "full_description": (
+            "Vector stores and retrieval connectors (Pinecone, Qdrant, Weaviate, Chroma, pgvector) exposed over "
+            "unencrypted http:// or configured with unauthenticated access risk exposing proprietary embeddings and RAG context. "
+            "Enforce HTTPS/TLS and explicit authentication credentials."
+        ),
+        "patterns": [
+            re.compile(r"""(?i)(pinecone|qdrant|weaviate|chroma|pgvector|vector_db|vector_store).{0,80}http://"""),
+            re.compile(r"""(?i)(qdrant|weaviate|chroma).{0,60}(allow_anonymous\s*[:=]\s*True|auth\s*[:=]\s*None)"""),
         ],
     },
 ]
@@ -469,6 +514,62 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
     return findings
 
 
+def build_ai_bom(
+    scanned_files: List[Path],
+    repo_root: Path,
+    findings: List[Dict[str, Any]],
+    gate_status: str = "PASSED",
+) -> Dict[str, Any]:
+    models_found: Set[str] = set()
+    endpoints_found: Set[str] = set()
+    files_rel: List[str] = []
+
+    for fpath in scanned_files:
+        try:
+            rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel = fpath.as_posix()
+        files_rel.append(rel)
+
+        try:
+            text = fpath.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+
+        for m in MODEL_REGEX.findall(text):
+            models_found.add(m.lower())
+
+        for ep in MCP_ENDPOINT_REGEX.findall(text):
+            low = ep.lower()
+            if any(k in low for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
+                endpoints_found.add(ep.rstrip("\",');"))
+
+    by_severity: Dict[str, int] = {}
+    for f in findings:
+        sev = f["severity"]
+        by_severity[sev] = by_severity.get(sev, 0) + 1
+
+    return {
+        "schema_version": "1.1",
+        "tool": "agentic-sec-gate",
+        "tool_version": VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "gate_status": gate_status,
+        "scanned_files_count": len(files_rel),
+        "scanned_files": files_rel,
+        "ai_models": sorted(models_found),
+        "ai_and_mcp_endpoints": sorted(endpoints_found),
+        "findings_summary": {
+            "total": len(findings),
+            "by_severity": by_severity,
+            "by_rule": {
+                r_id: sum(1 for f in findings if f["rule_id"] == r_id)
+                for r_id in sorted({f["rule_id"] for f in findings})
+            },
+        },
+    }
+
+
 def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any]]) -> Dict[str, Any]:
     sarif_rules = []
     for r in active_rules:
@@ -544,6 +645,7 @@ def main() -> int:
     parser.add_argument("--path", default=".", help="Target file or directory to scan (default: .)")
     parser.add_argument("--config", default=CONFIG_FILENAME, help="Path to .agentic-sec.yml config file")
     parser.add_argument("--sarif", default=None, help="Output file path for SARIF 2.1.0 report")
+    parser.add_argument("--ai-bom", default=None, help="Output file path for AI Bill of Materials (JSON)")
     parser.add_argument("--diff-only", action="store_true", help="Scan only files modified in Git diff")
     parser.add_argument(
         "--fail-on",
@@ -579,6 +681,23 @@ def main() -> int:
         sev = item["severity"]
         counts[sev] = counts.get(sev, 0) + 1
 
+    blocking_severities: Set[str] = set()
+    if args.fail_on:
+        blocking_severities.update(parse_fail_severities(args.fail_on))
+    elif config.get("fail_on"):
+        for item in config["fail_on"]:
+            blocking_severities.update(parse_fail_severities(str(item)))
+
+    if args.fail_on_error:
+        blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
+
+    blocked_items = (
+        [f for f in all_findings if f["severity"] in blocking_severities]
+        if blocking_severities
+        else []
+    )
+    gate_status = "BLOCKED" if blocked_items else "PASSED"
+
     mode_label = "diff-only" if args.diff_only else "full"
     print(
         f"[agentic-sec-gate v{VERSION} | mode={mode_label}] Scanned {len(files)} file(s) | "
@@ -599,24 +718,19 @@ def main() -> int:
         sarif_path.write_text(json.dumps(sarif_payload, indent=2), encoding="utf-8")
         print(f"[agentic-sec-gate] SARIF 2.1.0 report written to: {args.sarif}")
 
-    blocking_severities: Set[str] = set()
-    if args.fail_on:
-        blocking_severities.update(parse_fail_severities(args.fail_on))
-    elif config.get("fail_on"):
-        for item in config["fail_on"]:
-            blocking_severities.update(parse_fail_severities(str(item)))
+    if args.ai_bom:
+        bom_path = Path(args.ai_bom)
+        bom_path.parent.mkdir(parents=True, exist_ok=True)
+        bom_payload = build_ai_bom(files, repo_root, all_findings, gate_status=gate_status)
+        bom_path.write_text(json.dumps(bom_payload, indent=2), encoding="utf-8")
+        print(f"[agentic-sec-gate] AI-BOM inventory written to: {args.ai_bom}")
 
-    if args.fail_on_error:
-        blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
-
-    if blocking_severities:
-        blocked_items = [f for f in all_findings if f["severity"] in blocking_severities]
-        if blocked_items:
-            print(
-                f"[BLOCKED] {len(blocked_items)} finding(s) matched blocking severities "
-                f"({', '.join(sorted(blocking_severities))})."
-            )
-            return 1
+    if blocked_items:
+        print(
+            f"[BLOCKED] {len(blocked_items)} finding(s) matched blocking severities "
+            f"({', '.join(sorted(blocking_severities))})."
+        )
+        return 1
 
     return 0
 
