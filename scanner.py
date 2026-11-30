@@ -316,7 +316,11 @@ def iter_target_files(
         try:
             rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
         except ValueError:
-            rel = fpath.as_posix()
+            try:
+                base_dir = target_path.resolve() if target_path.is_dir() else target_path.parent.resolve()
+                rel = fpath.resolve().relative_to(base_dir).as_posix()
+            except ValueError:
+                rel = fpath.as_posix()
 
         parts = set(rel.split("/"))
         if parts & IGNORED_DIRS:
