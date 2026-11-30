@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-agentic-sec-gate (v2.0.0-dev) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
+agentic-sec-gate (v2.0.0) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
 Zero external dependencies required (Python standard library only).
-Sprint 1: .agentic-sec.yml configuration & --diff-only incremental scanning via Git.
-Sprint 2: Python AST taint tracking for prompt injection & excessive agent agency sinks.
-Sprint 3: MCP/RAG manifest security checks (AI-MCP-005, AI-RAG-006) & --ai-bom inventory export.
+- .agentic-sec.yml repository configuration & --diff-only incremental scanning via Git.
+- Python AST taint tracking for prompt injection & excessive agent agency sinks.
+- MCP/RAG manifest security checks (AI-MCP-005, AI-RAG-006) & --ai-bom inventory export.
 """
 
 import argparse
@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Set, Optional, Tuple
 
-VERSION = "2.0.0-dev"
+VERSION = "2.0.0"
 CONFIG_FILENAME = ".agentic-sec.yml"
 
 SUPPORTED_EXTENSIONS = {
@@ -152,7 +152,7 @@ BASE_RULES: List[Dict[str, Any]] = [
             "Pin exact versions/digests and bind internal listeners to loopback or private interfaces."
         ),
         "patterns": [
-            re.compile(r"""(?i)['"]?(npx|uvx)['"]?\s*,?\s*['"]?-y['"]?\s*,?\s*['"]?@?mcp-[a-z0-9_-]+['"]?(?!@[\d.]+)"""),
+            re.compile(r"""(?i)['"]?(npx|uvx)['"]?\s*,?\s*['"]?-y['"]?\s*,?\s*['"]?(?:@modelcontextprotocol/[^\s'"]+|@?mcp-[a-z0-9_-]+)['"]?(?!@[\d.]+)"""),
             re.compile(r"""(?i)(mcp|server|host|bind).*0\.0\.0\.0"""),
         ],
     },
@@ -427,6 +427,14 @@ def _scan_python_ast(
                         add_finding("AI-PRM-003", lineno)
                     if rhs_tainted:
                         tainted.add(t_name)
+
+            elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+                t_name = stmt.target.id
+                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
+                if t_name.lower() in PROMPT_SINKS and rhs_tainted:
+                    add_finding("AI-PRM-003", lineno)
+                if rhs_tainted or t_name in tainted:
+                    tainted.add(t_name)
 
             for sub_node in ast.walk(stmt):
                 if isinstance(sub_node, ast.Call):
