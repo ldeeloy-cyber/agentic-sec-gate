@@ -1,6 +1,7 @@
 name: agentic-sec-gate
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [ main ]
   push:
@@ -41,7 +42,7 @@ jobs:
             --sarif ai-sec-results.sarif \
             --ai-bom ai-bom.json
 
-      - name: Run audit and inventory scan on main / tag
+      - name: Run audit and inventory scan on main / tag / dispatch
         if: github.event_name != 'pull_request'
         run: |
           python scanner.py \
