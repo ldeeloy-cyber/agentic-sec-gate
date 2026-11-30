@@ -1,0 +1,67 @@
+name: agentic-sec-gate
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'tests/**'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run incremental gate on Pull Request
+        if: github.event_name == 'pull_request'
+        run: |
+          python scanner.py \
+            --diff-only \
+            --fail-on CRITICAL,HIGH \
+            --sarif ai-sec-results.sarif \
+            --ai-bom ai-bom.json
+
+      - name: Run full gate on main / tag
+        if: github.event_name != 'pull_request'
+        run: |
+          python scanner.py \
+            --path . \
+            --fail-on CRITICAL,HIGH \
+            --sarif ai-sec-results.sarif \
+            --ai-bom ai-bom.json
+
+      - name: Upload SARIF and AI-BOM artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentic-sec-gate-reports
+          path: |
+            ai-sec-results.sarif
+            ai-bom.json
+          if-no-files-found: ignore
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ai-sec-results.sarif
