@@ -1,0 +1,21 @@
+version: 2.0
+fail_on:
+  - CRITICAL
+  - HIGH
+ignore_paths:
+  - tests/
+  - mocks/
+  - docs/
+rules:
+  AI-NHI-001:
+    enabled: true
+    severity: CRITICAL
+  AI-AGT-002:
+    enabled: true
+    severity: HIGH
+  AI-PRM-003:
+    enabled: true
+    severity: MEDIUM
+  AI-MCP-004:
+    enabled: true
+    severity: MEDIUM
