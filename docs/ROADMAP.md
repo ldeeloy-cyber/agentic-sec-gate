@@ -15,8 +15,10 @@ RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categorie
 
 ## RC3 priority tracking
 
-- Main protection: active, verified via GitHub; source binding and independent review still incomplete.
+- Main protection: active, verified via GitHub; all six check source bindings verified; independent review still incomplete.
 - Apache-2.0: owner authorized, license in candidate.
 - Independent local runtime: implementation and real-UID integration validated locally against exact Git blobs (Python 3.13.5, 15 unit/integration tests and 10 real-UID scenario groups). Full CI matrix and target systemd sandbox verification remain gates.
 - Trusted policy: existing base-blob gate and independently managed organization workflow template; require actual positive/negative CI and independently controlled workflow before claiming enforcement.
 - Remaining full production scope: external backend adapters, workload federation, egress policy, distributed state and audit, independent live adversarial benchmark, JS/TS semantics and full AI/ML-BOM remain open. No production sign-off without evidence.
+
+RC3 follow-up: run 48580553563 failed at startup with zero jobs. RC3 CI, package, coverage and sandbox acceptance remain open. Package gate now requires successful trusted base scan on PRs in addition to tests and runtime boundary. Main remains unchanged.
