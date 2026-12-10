@@ -104,3 +104,48 @@ class DetectionTests(unittest.TestCase):
             bom = build_ai_bom([path], root, [])
             self.assertEqual(bom["ai_and_mcp_endpoints"], ["https://mcp.example.invalid"])
             self.assertNotIn("private-token", json.dumps(bom))
+
+    def test_framework_aliases(self):
+        cases = [
+            "from google.adk.agents import Agent as A\nA(instruction=input())\n",
+            "import crewai as c\nc.Agent(backstory=input())\n",
+            "from langchain_core.messages import SystemMessage\nSystemMessage(input())\n",
+            "from langgraph.prebuilt import create_react_agent as make\nmake(prompt=input())\n",
+        ]
+        for code in cases:
+            self.assertIn("AI-PRM-003", self.rules(code))
+
+    def test_flow_forms(self):
+        for code in [
+            "def run(user_input):\n    x: str = user_input\n    system_prompt = x\n",
+            "def run(user_input):\n    system_prompt = 'base'\n    system_prompt += user_input\n",
+            "def run(user_input):\n    for x in user_input:\n        pass\n    system_prompt = x\n",
+            "def run(user_input):\n    x = 'base'\n    while flag:\n        x = user_input\n    system_prompt = x\n",
+            "def run(user_input):\n    with wrapper(user_input) as x:\n        system_prompt = x\n",
+            "def run(user_input):\n    try:\n        x = user_input\n    except ValueError:\n        x = 'safe'\n    finally:\n        system_prompt = x\n",
+            "class Agent:\n    def run(self,user_input):\n        self.system_prompt = user_input\n",
+            "def run(user_input):\n    a,b = (user_input,'safe')\n    system_prompt = a\n",
+            "def f(x):\n    return x\nsystem_prompt = f(x=input())\n",
+        ]:
+            with self.subTest(code=code):
+                self.assertIn("AI-PRM-003",self.rules(code))
+
+    def test_manifest_nonfinite_number(self):
+        with self.assertRaises(GateError):
+            self.scan('{"value":NaN}', ".json")
+
+    def test_invalid_yaml(self):
+        with self.assertRaises(GateError):
+            self.scan("mcpServers: [", ".yml")
+
+    def test_structured_mcp_wildcard_bind(self):
+        self.assertIn("AI-MCP-005",self.rules('{"mcpServers":{"demo":{"host":"0.0.0.0"}}}',".json"))
+
+    def test_runner_edge_options(self):
+        from detection import unpinned_runner
+        self.assertTrue(unpinned_runner("npx",["--package"]))
+        self.assertTrue(unpinned_runner("uvx",["--unknown","pkg"]))
+        self.assertFalse(unpinned_runner("npx",["--package=pkg@1.0.0","pkg"]))
+        self.assertTrue(unpinned_runner("npx",["--"]))
+        self.assertFalse(unpinned_runner("npx",["--","pkg@1.0.0"]))
+        self.assertFalse(unpinned_runner("python",["demo.py"]))

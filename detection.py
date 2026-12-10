@@ -276,7 +276,8 @@ def manifest_findings(content, suffix):
     """Parse configuration, never invoke declared tools or resolve URLs."""
     import yaml
     try:
-        data = json.loads(content, object_pairs_hook=_unique_json) if suffix == ".json" else _unique_yaml(content)
+        data = json.loads(content, object_pairs_hook=_unique_json,
+                          parse_constant=lambda _: (_ for _ in ()).throw(GateError("Invalid JSON number"))) if suffix == ".json" else _unique_yaml(content)
     except (ValueError, yaml.YAMLError, RecursionError) as exc:
         raise GateError("Invalid JSON/YAML manifest") from exc
     found = set()

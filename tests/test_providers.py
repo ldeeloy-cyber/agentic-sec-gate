@@ -35,3 +35,27 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(GateError):
             vault_entity("https://example.invalid","abc","synthetic",
                          lambda *_: {"data":{"id":"other","disabled":False,"policies":[]}})
+
+    def test_transport_get_and_size_bound(self):
+        import json
+        from unittest.mock import MagicMock, patch
+        from providers import https_json
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.read.return_value=b'{"ok":true}'
+        opener=MagicMock()
+        opener.open.return_value=response
+        with patch("providers.build_opener",return_value=opener):
+            self.assertEqual(https_json("https://example.invalid",{"X-Vault-Token":"synthetic"}),{"ok":True})
+            self.assertEqual(opener.open.call_args.args[0].get_method(),"GET")
+            response.read.return_value=b"x"*1_000_001
+            with self.assertRaises(GateError):
+                https_json("https://example.invalid",{})
+            response.read.return_value=b"invalid"
+            with self.assertRaises(GateError):
+                https_json("https://example.invalid",{})
+
+    def test_redirect_rejected(self):
+        from providers import NoRedirect
+        with self.assertRaises(GateError):
+            NoRedirect().redirect_request(None,None,None,None,None)
