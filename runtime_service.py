@@ -337,15 +337,21 @@ def main():
     parser.add_argument("--socket",required=True)
     parser.add_argument("--state",required=True)
     args=parser.parse_args()
+    stage = "identity"
     try:
         require(sys.platform.startswith("linux") and os.geteuid()!=0,"Run as dedicated non-root Linux service")
+        stage = "socket_directory"
         path=Path(args.socket)
         secure_dir(path.parent)
         require(not os.path.lexists(path),"Socket already exists; investigate before cleanup")
+        stage = "policy"
         policy=load_policy(args.policy)
+        stage = "journal"
         journal=Journal(args.state)
         try:
+            stage = "authorization"
             boundary=Boundary(policy,journal)
+            stage = "listener"
             with Server(path,boundary) as server:
                 os.chmod(path,0o660)
                 try:
@@ -358,7 +364,7 @@ def main():
             journal.close()
         return 0
     except (GateError,OSError,ValueError,KeyError,TypeError,RecursionError):
-        print("Runtime service refused startup or failed closed.",file=sys.stderr)
+        print(f"Runtime service refused startup or failed closed (stage={stage}).",file=sys.stderr)
         return 2
 
 

@@ -30,8 +30,14 @@ def main():
                 uids.append(uid)
     gateway,agent,reviewer,operator,other=uids
     gid=gateway
-    # /opt is root-controlled; no untrusted writable parent of policy.
-    with tempfile.TemporaryDirectory(prefix="agentic-ci-",dir="/opt") as tmp:
+    # Hosted runners may grant the runner ownership of /opt. Use a root-owned
+    # system directory and validate all ancestors without weakening policy checks.
+    parent = Path("/var/lib")
+    for ancestor in (parent, *parent.parents):
+        meta = ancestor.stat()
+        if ancestor.resolve() != ancestor or meta.st_uid != 0 or meta.st_mode & 0o022:
+            raise RuntimeError("Integration test requires root-controlled directory: " + str(ancestor))
+    with tempfile.TemporaryDirectory(prefix="agentic-ci-",dir=parent) as tmp:
         root=Path(tmp)
         root.chmod(0o755)
         policy=root/"policy.json"
