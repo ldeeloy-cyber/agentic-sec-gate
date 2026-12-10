@@ -1,0 +1,3 @@
+# Controlled automation
+
+`python security_lab.py` executes a synthetic build-time security corpus and a review-only remediation test. It never executes fixture code. `remediation.propose(source)` returns a unified diff for a limited set of literal boolean assignments, rescans the result, and requires human approval. It does not apply edits, invoke a model, create a PR, or guarantee behavioral compatibility. The diff contains source text; do not publish diffs containing secrets. Live LLM red teaming and automatic PR creation are not enabled. Never run adversarial scenarios against unapproved endpoints.

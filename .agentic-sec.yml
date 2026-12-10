@@ -8,6 +8,8 @@ ignore_paths:
   - detection.py
   - governance.py
   - governance_cli.py
+  - remediation.py
+  - security_lab.py
   - labs/
   - benchmarks/
   - examples/
