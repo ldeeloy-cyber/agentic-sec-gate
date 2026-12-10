@@ -16,3 +16,8 @@ env/
 ai-sec-results.sarif
 ai-bom.json
 *-bom.json
+
+governance-report.json
+runtime-report.json
+lab-report.json
+dashboard.html

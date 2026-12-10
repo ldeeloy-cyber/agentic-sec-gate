@@ -14,3 +14,5 @@ The connected GitHub capability supports reading branch protection and rulesets,
 References: https://docs.github.com/en/rest/repos/rules and https://docs.github.com/en/actions/reference/security/secure-use.
 
 The template assumes a solo maintainer initially; it deliberately requires zero approvals to avoid owner lockout. Upgrade to one independent approval once another maintainer exists. License selection remains an owner decision; public visibility alone does not grant an open-source license.
+
+Exceptions require an exact rule, relative path, line, SHA-256 of the entire approved file, ticket, approving identity, rationale and expiry. The trusted policy source must be independently protected; metadata fields are not cryptographic reviewer attestations. Changing the file invalidates the exception.

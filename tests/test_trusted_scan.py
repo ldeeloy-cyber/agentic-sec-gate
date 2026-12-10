@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -69,10 +70,14 @@ class TrustedScanTests(unittest.TestCase):
         head = self.head()
         document = {"schema_version":1, "exceptions":[{"rule_id":"AI-AGT-002","path":"agent.py","line":1,
                     "approved_by":"reviewer","ticket":"SEC-123","reason":"Isolated synthetic lab",
-                    "expires_at":"2099-01-01T00:00:00Z"}]}
+                    "expires_at":"2099-01-01T00:00:00Z",
+                    "file_sha256":hashlib.sha256(b"allow_shell = True\n").hexdigest()}]}
         report = scan_commit(self.root, self.base, head, {}, validate_exceptions(document))
         self.assertEqual(report["status"], "PASSED")
         self.assertEqual(len(report["approved_exceptions"]), 1)
+        self.save("agent.py", "allow_shell = True # changed\n")
+        changed = self.head()
+        self.assertEqual(scan_commit(self.root, self.base, changed, {}, validate_exceptions(document))["status"], "BLOCKED")
         document["exceptions"][0]["expires_at"] = "2020-01-01T00:00:00Z"
         self.assertEqual(scan_commit(self.root, self.base, head, {}, validate_exceptions(document))["status"], "BLOCKED")
 

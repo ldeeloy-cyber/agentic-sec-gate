@@ -97,7 +97,8 @@ def assess(manifest, registry, now=None):
     now = now or datetime.now(timezone.utc)
     fields(manifest, {"schema_version", "agents", "identities", "tools"})
     fields(registry, {"schema_version", "tools"})
-    require(manifest["schema_version"] == registry["schema_version"] == 1, "Unsupported schema")
+    require(type(manifest["schema_version"]) is int and type(registry["schema_version"]) is int and
+            manifest["schema_version"] == registry["schema_version"] == 1, "Unsupported schema")
     agents = index(manifest["agents"], {"id", "owner", "identity", "tools", "permissions"})
     identities = index(manifest["identities"], {"id", "provider", "owner", "expires_at", "permissions"})
     tools = index(manifest["tools"], {"id", "version", "digest", "endpoint", "description", "permissions"})
@@ -108,7 +109,7 @@ def assess(manifest, registry, now=None):
         findings.append({"rule_id": rule, "subject": subject, "severity": severity})
     for key, item in identities.items():
         identifier(item["owner"])
-        require(item["provider"] in PROVIDERS, "Unknown identity provider")
+        require(isinstance(item["provider"], str) and item["provider"] in PROVIDERS, "Unknown identity provider")
         perms = ids(item["permissions"])
         if expiry(item["expires_at"]) <= now:
             flag("NHI-EXPIRED", key, "HIGH")

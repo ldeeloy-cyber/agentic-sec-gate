@@ -96,3 +96,25 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn(self.c["agent"], data)
         self.assertNotIn("amount", data)
         self.assertNotIn("approval_id", data)
+
+    def test_approval_summary_and_redaction(self):
+        self.call("payment", self.args)
+        pending = self.g.pending(self.c["approver"])[0]
+        self.assertEqual(pending["review"], "Simulate payment of 25 units from alpha")
+        self.assertNotIn("Simulate payment", json.dumps(self.g.audit(self.c["operator"])))
+
+    def test_validator_exception_fails_closed(self):
+        g = Gateway()
+        token = "x"*40
+        g.add_principal("a","alpha",token,"agent",["read"])
+        def broken(a,t):
+            raise RuntimeError("private marker")
+        g.register_tool(Tool("broken","read",False,broken,lambda a,t:{"unexpected":True}))
+        g.seal()
+        self.assertEqual(g.invoke(token,"broken",{})["status"],"DENY")
+        self.assertNotIn("private marker", json.dumps(g._audit, default=list))
+
+    def test_approval_without_review_not_registered(self):
+        g = Gateway()
+        with self.assertRaises(GateError):
+            g.register_tool(Tool("bad","read",True,lambda a,t:True,lambda a,t:{}))

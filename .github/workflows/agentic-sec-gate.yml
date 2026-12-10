@@ -32,11 +32,13 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q scanner.py gate_core.py detection.py governance.py runtime_guard.py dashboard.py trusted_scan.py
       - run: python -m benchmarks.smoke
+      - run: python -m benchmarks.framework_matrix
       - run: python security_lab.py
       - run: python runtime_lab.py
       - run: python governance_cli.py --inventory labs/inventory.json --registry labs/registry.json --bom governance-bom.json
   trusted-blob-scan:
-    if: github.event_name == 'pull_request'
+    # Initial bootstrap from v2.0 main cannot run a trusted v3 scanner.
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.sha != '64688dbdb261fc1bcb278b12ff004cdfccd6cda9'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -56,13 +58,41 @@ jobs:
         run: |
           if [ ! -f trusted_scan.py ]; then
             echo "Trusted base scanner not yet installed; bootstrap requires maintainer review."
-            exit 0
+            exit 1
           fi
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           python -m pip install -r requirements.txt
           python trusted_scan.py --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --policy .agentic-sec.yml --exceptions admin/exceptions.json
-  security-gate:
+  package:
     needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install setuptools==80.9.0 wheel==0.45.1
+      - run: python -m pip wheel --no-build-isolation --no-deps --wheel-dir dist .
+      - name: Verify installed wheel outside checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/agentic-package"
+          "$RUNNER_TEMP/agentic-package/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/agentic-package/bin/agentic-sec-gate" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-governance" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-dashboard" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-trusted-scan" --help
+      - run: sha256sum dist/*.whl > dist/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: agentic-sec-gate-wheel
+          path: dist/
+          if-no-files-found: error
+  security-gate:
+    needs: [tests, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

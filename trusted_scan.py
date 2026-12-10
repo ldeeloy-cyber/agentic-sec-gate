@@ -1,5 +1,6 @@
 """Scan Git blobs with trusted scanner/policy, never check out or execute candidate code."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -68,7 +69,8 @@ def scan_commit(root, base, head, policy, exceptions=None):
             target = scratch.joinpath(*path.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-            findings.extend(scan_file(target, scratch, rules))
+            digest = hashlib.sha256(content).hexdigest()
+            findings.extend({**f, "file_sha256": digest} for f in scan_file(target, scratch, rules))
             scanned += 1
     active, suppressed = partition(findings, exceptions or {})
     blocking = {"HIGH", "CRITICAL"} | {s.upper() for s in policy.get("fail_on", [])}

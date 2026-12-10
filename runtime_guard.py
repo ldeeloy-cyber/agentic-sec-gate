@@ -38,6 +38,7 @@ class Tool:
     approval: bool
     validator: object
     handler: object
+    review: object = None
 
 
 class Gateway:
@@ -83,7 +84,8 @@ class Gateway:
             identifier(tool.name)
             identifier(tool.scope)
             require(tool.name not in self._tools and type(tool.approval) is bool and
-                    callable(tool.validator) and callable(tool.handler), "Invalid tool")
+                    callable(tool.validator) and callable(tool.handler) and
+                    (not tool.approval or callable(tool.review)), "Invalid tool")
             self._tools[tool.name] = tool
 
     def seal(self):
@@ -141,9 +143,9 @@ class Gateway:
             try:
                 raw = canonical(args)
                 clean = json.loads(raw)
-                if not tool.validator(clean, principal[1]):
+                if tool.validator(clean, principal[1]) is not True:
                     return self._event("DENY", "argument_policy", principal, tool)
-            except (GateError, ValueError, TypeError, RecursionError):
+            except Exception:
                 return self._event("DENY", "argument_policy", principal, tool)
             fingerprint = hashlib.sha256(raw).hexdigest()
             self._purge()
@@ -151,10 +153,16 @@ class Gateway:
                 if approval_id is None:
                     if len(self._requests) >= 1000:
                         return self._event("DENY", "approval_queue_full", principal, tool)
+                    try:
+                        review = tool.review(clean, principal[1])
+                        require(isinstance(review, str) and 0 < len(review) <= 512 and
+                                not any(ord(c) < 32 or ord(c) == 127 for c in review), "Invalid approval review")
+                    except Exception:
+                        return self._event("DENY", "approval_review_failed", principal, tool)
                     key = secrets.token_urlsafe(24)
                     self._requests[key] = {"agent": principal[0], "tenant": principal[1],
                                            "tool": tool.name, "fingerprint": fingerprint,
-                                           "expires": self.clock() + 120, "approved": False}
+                                           "expires": self.clock() + 120, "approved": False, "review": review}
                     result = self._event("APPROVAL_REQUIRED", "high_impact_action", principal, tool)
                     result["approval_id"] = key
                     return result
@@ -182,13 +190,13 @@ class Gateway:
             return result
 
     def pending(self, token):
-        """Approvers see only tenant-scoped metadata; digest is not a human-readable review."""
+        """Approvers see a trusted, tenant-scoped action summary and exact request digest."""
         with self._lock:
             approver = self._auth(token, "approver")
             self._purge()
             if not approver or self._stopped:
                 return []
-            return [{"id": k, "agent": v["agent"], "tool": v["tool"], "fingerprint": v["fingerprint"]}
+            return [{"id": k, "agent": v["agent"], "tool": v["tool"], "fingerprint": v["fingerprint"], "review": v["review"]}
                     for k, v in self._requests.items() if v["tenant"] == approver[1] and not v["approved"]]
 
     def approve(self, token, approval_id, expected_fingerprint):

@@ -16,7 +16,7 @@ def validate_exceptions(document, now=None):
     require(isinstance(entries, list) and len(entries) <= 1000, "Invalid exception list")
     result = {}
     for entry in entries:
-        fields(entry, {"rule_id", "path", "line", "approved_by", "ticket", "reason", "expires_at"})
+        fields(entry, {"rule_id", "path", "line", "approved_by", "ticket", "reason", "expires_at", "file_sha256"})
         rule = entry["rule_id"]
         require(isinstance(rule, str) and RULE.fullmatch(rule), "Invalid exception rule")
         path = entry["path"]
@@ -28,7 +28,9 @@ def validate_exceptions(document, now=None):
         identifier(entry["ticket"])
         require(isinstance(entry["reason"], str) and 10 <= len(entry["reason"]) <= 500, "Invalid exception justification")
         until = expiry(entry["expires_at"])
-        key = (rule, path, entry["line"])
+        digest = entry["file_sha256"]
+        require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid exception content digest")
+        key = (rule, path, entry["line"], digest)
         require(key not in result, "Duplicate exception")
         result[key] = {"active": until > now, "approved_by": entry["approved_by"], "ticket": entry["ticket"]}
     return result
@@ -37,7 +39,7 @@ def validate_exceptions(document, now=None):
 def partition(findings, exceptions):
     active, suppressed = [], []
     for finding in findings:
-        record = exceptions.get((finding["rule_id"], finding["file"], finding["line"]))
+        record = exceptions.get((finding["rule_id"], finding["file"], finding["line"], finding.get("file_sha256")))
         if record and record["active"]:
             suppressed.append({"rule_id": finding["rule_id"], "file": finding["file"],
                                "line": finding["line"], "approved_by": record["approved_by"],

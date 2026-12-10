@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -17,4 +17,4 @@ agentic-dashboard = "dashboard:main"
 agentic-trusted-scan = "trusted_scan:main"
 
 [tool.setuptools]
-py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions"]
+py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers"]

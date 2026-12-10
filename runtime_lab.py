@@ -22,7 +22,8 @@ def create_demo(clock=None, limit=50):
     gateway.register_tool(Tool("payment", "payment:simulate", True,
                                lambda a, t: set(a) == {"account", "amount"} and a["account"] == t
                                and type(a["amount"]) is int and 0 < a["amount"] <= 100,
-                               lambda a, t: {"simulation": True, "amount": a["amount"]}))
+                               lambda a, t: {"simulation": True, "amount": a["amount"]},
+                               lambda a, t: f"Simulate payment of {a['amount']} units from {t}"))
     gateway.register_tool(Tool("rag", "rag:read", False,
                                lambda a, t: a == {"document": t + "-public"},
                                lambda a, t: {"document": t + "-public", "content": "Synthetic public record"}))

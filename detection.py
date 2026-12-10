@@ -44,6 +44,21 @@ def python_findings(content, filename):
             raise GateError("Python dataflow exceeds analysis complexity limit")
 
     functions = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    aliases = {}
+    for item in tree.body:
+        if isinstance(item, ast.ImportFrom) and item.module and item.level == 0:
+            for alias in item.names:
+                aliases[alias.asname or alias.name] = item.module + "." + alias.name
+        elif isinstance(item, ast.Import):
+            for alias in item.names:
+                aliases[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
+
+    def qualified(node):
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            return qualified(node.value) + "." + node.attr
+        return ""
 
     def emit(rule, node):
         found.add((rule, node.lineno))
@@ -91,8 +106,20 @@ def python_findings(content, filename):
                             and kw.value.value is True for kw in node.keywords)
                 if shell and node.args and tainted(node.args[0], env):
                     emit("AI-OUT-007", node)
+            target = qualified(node.func)
+            framework_sinks = set()
+            if target.startswith("google.adk.") and target.endswith(".Agent"):
+                framework_sinks.add("instruction")
+            if target.startswith("crewai.") and target.endswith(".Agent"):
+                framework_sinks.update({"backstory", "goal", "role"})
+            if target.startswith("langgraph.") and target.endswith(".create_react_agent"):
+                framework_sinks.update({"prompt", "state_modifier"})
+            if target.startswith(("langchain.", "langchain_core.")) and target.endswith(".SystemMessage"):
+                framework_sinks.add("content")
+                if node.args and tainted(node.args[0], env):
+                    emit("AI-PRM-003", node.args[0])
             for kw in node.keywords:
-                if kw.arg in SINKS and tainted(kw.value, env):
+                if kw.arg in SINKS | framework_sinks and tainted(kw.value, env):
                     emit("AI-PRM-003", kw.value)
         if isinstance(node, (ast.List, ast.Tuple)) and node.elts and all(
                 isinstance(v, ast.Constant) and isinstance(v.value, str) for v in node.elts):
