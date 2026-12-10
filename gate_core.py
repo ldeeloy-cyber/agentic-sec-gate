@@ -41,6 +41,8 @@ def load_config(path, rule_ids):
 
     UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
     try:
+        if path.stat().st_size > 2_000_000:
+            raise GateError("Configuration exceeds size limit")
         cfg = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
     except (OSError, UnicodeError, yaml.YAMLError, RecursionError) as exc:
         raise GateError("Unable to parse configuration") from exc
@@ -92,6 +94,8 @@ def safe_path(path, root):
         resolved.relative_to(root)
         lexical = Path(os.path.abspath(path))
         relative = lexical.relative_to(root)
+        if any(ord(c) < 32 or ord(c) == 127 for c in relative.as_posix()):
+            raise GateError("Control characters in scan path")
         cursor = root
         for part in relative.parts:
             cursor = cursor / part

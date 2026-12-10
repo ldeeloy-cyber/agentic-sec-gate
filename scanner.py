@@ -79,7 +79,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "HardcodedAIProviderAPIKey",
         "severity": "CRITICAL",
         "cvss_score": "9.8",
-        "framework": "OWASP LLM02 / NHI Governance",
+        "framework": "OWASP LLM02 (2025/2026) / ASI03 (2026)",
         "short_description": "Exposed AI provider API key or credential in source code",
         "full_description": (
             "Hardcoded API keys for LLM or AI providers (OpenAI, Anthropic, Google AI, HuggingFace) "
@@ -98,7 +98,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "ExcessiveAgentAgencyOrWildcardPermissions",
         "severity": "HIGH",
         "cvss_score": "8.8",
-        "framework": "OWASP LLM06 (Excessive Agency)",
+        "framework": "OWASP LLM06 (2025) / LLM03 (2026) / ASI02 (2026)",
         "short_description": "AI Agent configured with excessive permissions or unrestricted execution",
         "full_description": (
             "Autonomous AI Agents granted unrestricted code/shell execution or wildcard ('*') permissions "
@@ -116,7 +116,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "DirectPromptInjectionInterpolation",
         "severity": "MEDIUM",
         "cvss_score": "6.5",
-        "framework": "OWASP LLM01 (Prompt Injection)",
+        "framework": "OWASP LLM01 (2025/2026) / ASI01 (2026)",
         "short_description": "Direct external variable interpolation inside System Prompt",
         "full_description": (
             "Interpolating untrusted user or external variables directly inside system prompts blurs the boundary "
@@ -150,7 +150,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "UnpinnedMCPServerOrWildcardBind",
         "severity": "HIGH",
         "cvss_score": "8.1",
-        "framework": "OWASP LLM03 (2025) / MCP Supply Chain",
+        "framework": "OWASP LLM03 (2025) / LLM04 (2026) / ASI04 (2026)",
         "short_description": "MCP server command unpinned or bound to all interfaces (0.0.0.0)",
         "full_description": (
             "Running MCP servers via unpinned package runners (e.g., npx/uvx without a pinned version) or binding "
@@ -167,7 +167,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "InsecureVectorStoreOrRAGConnector",
         "severity": "HIGH",
         "cvss_score": "7.5",
-        "framework": "OWASP LLM08 / Vector & Embedding Stores",
+        "framework": "OWASP LLM08 (2025) / LLM09 (2026) / ASI06 (2026)",
         "short_description": "Vector database or RAG store configured over unencrypted HTTP or missing auth",
         "full_description": (
             "Vector stores and retrieval connectors (Pinecone, Qdrant, Weaviate, Chroma, pgvector) exposed over "
@@ -184,7 +184,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "UntrustedOutputToExecutionSink",
         "severity": "HIGH",
         "cvss_score": "8.0",
-        "framework": "OWASP LLM05 (2025) / ASI05 (2026)",
+        "framework": "OWASP LLM05 (2025) / LLM10 (2026) / ASI05 (2026)",
         "short_description": "Potential untrusted data flow to code or shell execution",
         "full_description": (
             "Untrusted model or user output may reach a Python code execution sink or a subprocess "
@@ -253,21 +253,13 @@ def iter_target_files(
             continue
         if fpath.suffix.lower() not in SUPPORTED_EXTENSIONS and not fpath.name.startswith(".env"):
             continue
-        try:
-            rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
-            try:
-                base_dir = target_path.resolve() if target_path.is_dir() else target_path.parent.resolve()
-                rel = fpath.resolve().relative_to(base_dir).as_posix()
-            except ValueError:
-                rel = fpath.as_posix()
+        rel = safe_path(fpath, repo_root).relative_to(repo_root.resolve()).as_posix()
 
         parts = set(rel.split("/"))
         if parts & IGNORED_DIRS:
             continue
         if is_ignored_path(rel, ignore_paths):
             continue
-        safe_path(fpath, repo_root)
         if not fpath.is_file():
             raise GateError("Scan target is not a regular file")
         filtered.append(fpath)
@@ -300,10 +292,7 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
     except (OSError, UnicodeError) as exc:
         raise GateError("Unable to read scan target") from exc
 
-    try:
-        rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        rel_path = file_path.as_posix()
+    rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
 
     lines = content.splitlines()
     seen: Set[Tuple[str, str, int]] = set()
@@ -364,13 +353,12 @@ def build_ai_bom(
     files_rel: List[str] = []
 
     for fpath in scanned_files:
-        try:
-            rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
-            rel = fpath.as_posix()
+        rel = safe_path(fpath, repo_root).relative_to(repo_root.resolve()).as_posix()
         files_rel.append(rel)
 
         try:
+            if fpath.stat().st_size > 5 * 1024 * 1024:
+                raise GateError("Inventory file exceeds scan budget")
             text = fpath.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             raise GateError("Unable to build inventory") from exc
@@ -518,7 +506,7 @@ def _main() -> int:
     repo_root = Path.cwd().resolve()
     target = repo_root / args.path if not os.path.isabs(args.path) else Path(args.path)
     if not target.exists():
-        print(f"[agentic-sec-gate] Error: target path '{args.path}' does not exist.", file=sys.stderr)
+        print("[agentic-sec-gate] Error: target path does not exist.", file=sys.stderr)
         return 2
 
     cfg_path = repo_root / args.config if not os.path.isabs(args.config) else Path(args.config)

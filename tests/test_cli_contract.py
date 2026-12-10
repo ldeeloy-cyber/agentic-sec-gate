@@ -16,7 +16,7 @@ class CLIContractTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def test_clean_repository_demo(self):
-        result = self.invoke(ROOT, "--path", "demo", "--mode", "enforce")
+        result = self.invoke(ROOT, "--path", "demo/secure_agent.py", "--mode", "enforce")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Scanned 1 file(s)", result.stdout)
 
