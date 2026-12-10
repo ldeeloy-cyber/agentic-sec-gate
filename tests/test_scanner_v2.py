@@ -18,7 +18,7 @@ class TestAgenticSecGateV2(unittest.TestCase):
     def test_detects_nhi_mcp_and_rag_issues(self) -> None:
         code = """API_KEY = "sk-proj-1234567890abcdef123456"
 mcp_url = "http://mcp.internal.local/sse"
-npx -y @modelcontextprotocol/server-filesystem /tmp
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 qdrant_url = "http://localhost:6333"
 """
         with tempfile.TemporaryDirectory() as tmp:

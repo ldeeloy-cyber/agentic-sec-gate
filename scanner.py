@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 agentic-sec-gate (v2.0.0) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
-Zero external dependencies required (Python standard library only).
+Configuration uses PyYAML with strict schema validation.
 - .agentic-sec.yml repository configuration & --diff-only incremental scanning via Git.
 - Python AST taint tracking for prompt injection & excessive agent agency sinks.
 - MCP/RAG manifest security checks (AI-MCP-005, AI-RAG-006) & --ai-bom inventory export.
@@ -18,7 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Set, Optional, Tuple
 
-VERSION = "2.0.0"
+from gate_core import GateError, diff_files, load_config as strict_load_config, parse_severities, safe_path
+
+VERSION = "2.1.0"
 CONFIG_FILENAME = ".agentic-sec.yml"
 
 SUPPORTED_EXTENSIONS = {
@@ -127,7 +129,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "InsecureUnencryptedMCPEndpoint",
         "severity": "MEDIUM",
         "cvss_score": "5.3",
-        "framework": "OWASP LLM07 / MCP Security",
+        "framework": "MCP Security / OWASP ASI04 (2026)",
         "short_description": "MCP server or AI tool endpoint communicating over unencrypted HTTP",
         "full_description": (
             "Model Context Protocol (MCP) servers and external agent tool connectors configured over plain HTTP "
@@ -144,7 +146,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "UnpinnedMCPServerOrWildcardBind",
         "severity": "HIGH",
         "cvss_score": "8.1",
-        "framework": "OWASP LLM07 / MCP Supply Chain",
+        "framework": "OWASP LLM03 (2025) / MCP Supply Chain",
         "short_description": "MCP server command unpinned or bound to all interfaces (0.0.0.0)",
         "full_description": (
             "Running MCP servers via unpinned package runners (e.g., npx/uvx without a pinned version) or binding "
@@ -176,64 +178,8 @@ BASE_RULES: List[Dict[str, Any]] = [
 ]
 
 
-def _parse_simple_yaml(raw_text: str) -> Dict[str, Any]:
-    cfg: Dict[str, Any] = {"fail_on": [], "ignore_paths": [], "rules": {}}
-    section: Optional[str] = None
-    current_rule: Optional[str] = None
-
-    for raw_line in raw_text.splitlines():
-        stripped = raw_line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-
-        indent = len(raw_line) - len(raw_line.lstrip(" "))
-
-        if indent == 0 and stripped.endswith(":"):
-            key = stripped[:-1].strip()
-            current_rule = None
-            section = key if key in ("fail_on", "ignore_paths", "rules") else None
-            continue
-
-        if section in ("fail_on", "ignore_paths") and stripped.startswith("- "):
-            val = stripped[2:].strip().strip("'\"")
-            cfg[section].append(val)
-        elif section == "rules":
-            if indent == 2 and stripped.endswith(":"):
-                current_rule = stripped[:-1].strip()
-                cfg["rules"].setdefault(current_rule, {})
-            elif current_rule and ":" in stripped:
-                k, v = [part.strip().strip("'\"") for part in stripped.split(":", 1)]
-                if v.lower() == "true":
-                    parsed_v: Any = True
-                elif v.lower() == "false":
-                    parsed_v = False
-                else:
-                    parsed_v = v.upper() if k == "severity" else v
-                cfg["rules"][current_rule][k] = parsed_v
-
-    return cfg
-
-
 def load_config(config_path: Path) -> Dict[str, Any]:
-    default_cfg: Dict[str, Any] = {"fail_on": [], "ignore_paths": [], "rules": {}}
-    if not config_path.exists():
-        return default_cfg
-
-    content = config_path.read_text(encoding="utf-8", errors="ignore")
-    try:
-        import yaml  # type: ignore
-        loaded = yaml.safe_load(content)
-        if isinstance(loaded, dict):
-            return {
-                "fail_on": loaded.get("fail_on") or [],
-                "ignore_paths": loaded.get("ignore_paths") or [],
-                "rules": loaded.get("rules") or {},
-            }
-    except Exception:
-        pass
-
-    return _parse_simple_yaml(content)
-
+    return strict_load_config(config_path, {r["id"] for r in BASE_RULES})
 
 def build_active_rules(rule_overrides: Dict[str, Any]) -> List[Dict[str, Any]]:
     active: List[Dict[str, Any]] = []
@@ -261,49 +207,25 @@ def is_ignored_path(rel_posix_path: str, ignore_paths: List[str]) -> bool:
     return False
 
 
-def get_diff_files(repo_root: Path) -> List[Path]:
-    commands = [
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "--cached"],
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD~1", "HEAD"],
-    ]
-    for cmd in commands:
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(repo_root),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode == 0:
-                lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-                if lines:
-                    resolved = []
-                    for rel in lines:
-                        p = (repo_root / rel).resolve()
-                        if p.is_file():
-                            resolved.append(p)
-                    return sorted(set(resolved))
-        except OSError:
-            continue
-    return []
-
+def get_diff_files(repo_root: Path, base_ref: Optional[str] = None, head_ref: Optional[str] = None) -> List[Path]:
+    return diff_files(repo_root, base_ref, head_ref)
 
 def iter_target_files(
     target_path: Path,
     repo_root: Path,
     ignore_paths: List[str],
     diff_only: bool = False,
+    base_ref: Optional[str] = None,
+    head_ref: Optional[str] = None,
 ) -> List[Path]:
     if diff_only:
-        candidates = get_diff_files(repo_root)
+        candidates = get_diff_files(repo_root, base_ref, head_ref)
     elif target_path.is_file():
         candidates = [target_path]
     else:
         candidates = []
-        for root, dirs, filenames in os.walk(target_path):
-            dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
+        for root, dirs, filenames in os.walk(target_path, onerror=lambda error: (_ for _ in ()).throw(GateError("Directory traversal failed"))):
+            dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()]
             for fname in filenames:
                 candidates.append(Path(root) / fname)
 
@@ -327,6 +249,9 @@ def iter_target_files(
             continue
         if is_ignored_path(rel, ignore_paths):
             continue
+        safe_path(fpath, repo_root)
+        if not fpath.is_file():
+            raise GateError("Scan target is not a regular file")
         filtered.append(fpath)
 
     return sorted(set(filtered))
@@ -383,16 +308,14 @@ def _scan_python_ast(
     ast_findings: List[Dict[str, Any]] = []
     try:
         tree = ast.parse(content, filename=rel_path)
-    except SyntaxError:
-        return ast_findings
+    except SyntaxError as exc:
+        raise GateError(f"Python parsing failed: {rel_path}") from exc
 
     def add_finding(rule_id: str, lineno: int) -> None:
         rule = rules_by_id.get(rule_id)
         if not rule or lineno < 1 or lineno > len(lines):
             return
         line_text = lines[lineno - 1]
-        if "# nosec" in line_text or "// nosec" in line_text:
-            return
         ast_findings.append({
             "rule_id": rule["id"],
             "rule_name": rule["name"],
@@ -403,7 +326,7 @@ def _scan_python_ast(
             "message": rule["short_description"],
             "file": rel_path,
             "line": lineno,
-            "snippet": line_text.strip()[:160],
+            "snippet": "[redacted]",
         })
 
     def analyze_body(stmts: List[ast.stmt], initial_taint: Set[str]) -> None:
@@ -478,9 +401,12 @@ def _scan_python_ast(
 def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return findings
+        safe_path(file_path, repo_root)
+        if file_path.stat().st_size > 5 * 1024 * 1024:
+            raise GateError("File exceeds 5 MiB scan limit")
+        content = file_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise GateError("Unable to read scan target") from exc
 
     try:
         rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
@@ -491,8 +417,6 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
     seen: Set[Tuple[str, str, int]] = set()
 
     for line_num, line in enumerate(lines, start=1):
-        if "# nosec" in line or "// nosec" in line:
-            continue
 
         for rule in active_rules:
             for pattern in rule["patterns"]:
@@ -510,7 +434,7 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
                             "message": rule["short_description"],
                             "file": rel_path,
                             "line": line_num,
-                            "snippet": line.strip()[:160],
+                            "snippet": "[redacted]",
                         })
                     break
 
@@ -544,9 +468,9 @@ def build_ai_bom(
         files_rel.append(rel)
 
         try:
-            text = fpath.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+            text = fpath.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise GateError("Unable to build inventory") from exc
 
         for m in MODEL_REGEX.findall(text):
             models_found.add(m.lower())
@@ -595,7 +519,7 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
             },
             "properties": {
                 "tags": ["security", "ai-security", "nhi", "owasp-llm", r["severity"].lower()],
-                "precision": "high",
+                "precision": "medium",
                 "security-severity": r["cvss_score"],
                 "risk-severity": r["severity"],
                 "framework": r["framework"],
@@ -647,10 +571,10 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
 def parse_fail_severities(raw_value: str) -> Set[str]:
     if not raw_value:
         return set()
-    return {item.strip().upper() for item in raw_value.split(",") if item.strip()}
+    return parse_severities(raw_value)
 
 
-def main() -> int:
+def _main() -> int:
     parser = argparse.ArgumentParser(
         description="agentic-sec-gate — CI/CD & NHI Security Gate for AI Agents and LLMs"
     )
@@ -658,7 +582,11 @@ def main() -> int:
     parser.add_argument("--config", default=CONFIG_FILENAME, help="Path to .agentic-sec.yml config file")
     parser.add_argument("--sarif", default=None, help="Output file path for SARIF 2.1.0 report")
     parser.add_argument("--ai-bom", default=None, help="Output file path for AI Bill of Materials (JSON)")
-    parser.add_argument("--diff-only", action="store_true", help="Scan only files modified in Git diff")
+    parser.add_argument("--diff-only", action="store_true", help="Scan changed files between explicit Git refs")
+    parser.add_argument("--base-ref")
+    parser.add_argument("--head-ref")
+    parser.add_argument("--mode", choices=("audit", "enforce"), default="enforce")
+    parser.add_argument("--include-ignored", action="store_true", help="Include configured ignore paths (for isolated fixtures)")
     parser.add_argument(
         "--fail-on",
         default=None,
@@ -680,9 +608,14 @@ def main() -> int:
     cfg_path = (repo_root / args.config).resolve() if not os.path.isabs(args.config) else Path(args.config).resolve()
     config = load_config(cfg_path)
     active_rules = build_active_rules(config.get("rules") or {})
-    ignore_paths = config.get("ignore_paths") or []
+    safe_path(target, repo_root)
+    ignore_paths = [] if args.include_ignored else (config.get("ignore_paths") or [])
 
-    files = iter_target_files(target, repo_root, ignore_paths, diff_only=args.diff_only)
+    if args.diff_only and target != repo_root:
+        raise GateError("--diff-only requires --path .")
+    files = iter_target_files(target, repo_root, ignore_paths, diff_only=args.diff_only, base_ref=args.base_ref, head_ref=args.head_ref)
+    if not files and not args.diff_only:
+        raise GateError("No eligible files scanned; check path and policy")
 
     all_findings: List[Dict[str, Any]] = []
     for fpath in files:
@@ -702,13 +635,19 @@ def main() -> int:
 
     if args.fail_on_error:
         blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
+    if args.mode == "audit":
+        if args.fail_on or args.fail_on_error:
+            raise GateError("Audit mode cannot be combined with explicit blocking flags")
+        blocking_severities.clear()
+    elif not blocking_severities:
+        blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
 
     blocked_items = (
         [f for f in all_findings if f["severity"] in blocking_severities]
         if blocking_severities
         else []
     )
-    gate_status = "BLOCKED" if blocked_items else "PASSED"
+    gate_status = "AUDIT" if args.mode == "audit" else ("BLOCKED" if blocked_items else "PASSED")
 
     mode_label = "diff-only" if args.diff_only else "full"
     print(
@@ -745,6 +684,14 @@ def main() -> int:
         return 1
 
     return 0
+
+
+def main() -> int:
+    try:
+        return _main()
+    except (GateError, OSError, UnicodeError, RecursionError) as exc:
+        print(f"[INCOMPLETE] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

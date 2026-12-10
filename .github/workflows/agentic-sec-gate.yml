@@ -3,65 +3,73 @@ name: agentic-sec-gate
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main ]
+    branches: [main]
   push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-    paths-ignore:
-      - 'README.md'
-      - 'docs/**'
-      - 'tests/**'
+    branches: [main, 'release/**']
+    tags: ['v*']
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
-  security-gate:
+  tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13']
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+  security-gate:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
-
-      - name: Run incremental blocking gate on Pull Request
+      - run: python -m pip install -r requirements.txt
+      - name: Enforce on pull requests
         if: github.event_name == 'pull_request'
-        run: |
-          python scanner.py \
-            --diff-only \
-            --fail-on CRITICAL,HIGH \
-            --sarif ai-sec-results.sarif \
-            --ai-bom ai-bom.json
-
-      - name: Run audit and inventory scan on main / tag / dispatch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scanner.py --diff-only --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --mode enforce --fail-on CRITICAL,HIGH --sarif ai-sec-results.sarif --ai-bom ai-bom.json
+      - name: Audit branch
         if: github.event_name != 'pull_request'
-        run: |
-          python scanner.py \
-            --path . \
-            --sarif ai-sec-results.sarif \
-            --ai-bom ai-bom.json
-
-      - name: Upload SARIF and AI-BOM artifacts
+        run: python scanner.py --mode audit --sarif ai-sec-results.sarif --ai-bom ai-bom.json
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: agentic-sec-gate-reports
           path: |
             ai-sec-results.sarif
             ai-bom.json
-          if-no-files-found: ignore
-
-      - name: Upload SARIF to GitHub Code Scanning
-        if: always() && github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@v4
+          if-no-files-found: warn
+  publish-sarif:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: security-gate
+    permissions:
+      contents: read
+      security-events: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agentic-sec-gate-reports
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ai-sec-results.sarif
