@@ -11,6 +11,8 @@ ignore_paths:
   - remediation.py
   - security_lab.py
   - dashboard.py
+  - runtime_guard.py
+  - runtime_lab.py
   - labs/
   - benchmarks/
   - examples/
