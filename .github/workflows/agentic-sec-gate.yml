@@ -29,6 +29,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m benchmarks.smoke
+      - run: python governance_cli.py --inventory labs/inventory.json --registry labs/registry.json --bom governance-bom.json
   security-gate:
     needs: tests
     runs-on: ubuntu-latest

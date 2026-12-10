@@ -6,6 +6,9 @@ ignore_paths:
   - scanner.py
   - gate_core.py
   - detection.py
+  - governance.py
+  - governance_cli.py
+  - labs/
   - benchmarks/
   - examples/
   - tests/

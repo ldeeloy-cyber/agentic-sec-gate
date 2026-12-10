@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "agents": [
+    {
+      "id": "finance-agent",
+      "owner": "security-team",
+      "identity": "finance-nhi",
+      "tools": [
+        "balance"
+      ],
+      "permissions": [
+        "balance:read"
+      ]
+    }
+  ],
+  "identities": [
+    {
+      "id": "finance-nhi",
+      "provider": "conjur",
+      "owner": "security-team",
+      "expires_at": "2099-01-01T00:00:00Z",
+      "permissions": [
+        "balance:read"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "id": "balance",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "endpoint": "https://bank.example.invalid",
+      "description": "",
+      "permissions": [
+        "balance:read"
+      ]
+    }
+  ]
+}
