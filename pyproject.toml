@@ -4,17 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentic-sec-gate"
-version = "3.0.0rc2"
+version = "3.0.0rc3"
 description = "AI security gate and local agent governance reference platform"
 requires-python = ">=3.10"
 dependencies = ["PyYAML==6.0.2"]
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 
 [project.scripts]
 agentic-sec-gate = "scanner:main"
 agentic-governance = "governance_cli:main"
 agentic-dashboard = "dashboard:main"
 agentic-trusted-scan = "trusted_scan:main"
+agentic-runtime-service = "runtime_service:main"
+agentic-runtime-client = "runtime_client:main"
 
 [tool.setuptools]
-py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers", "llm_controls"]
+py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers", "llm_controls", "runtime_service", "runtime_client"]
