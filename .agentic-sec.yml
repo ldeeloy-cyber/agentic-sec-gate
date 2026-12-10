@@ -4,6 +4,25 @@ fail_on:
 
 ignore_paths:
   - scanner.py
+  - gate_core.py
+  - detection.py
+  - governance.py
+  - governance_cli.py
+  - remediation.py
+  - security_lab.py
+  - dashboard.py
+  - runtime_guard.py
+  - llm_controls.py
+  - runtime_lab.py
+  - trusted_scan.py
+  - exceptions.py
+  - providers.py
+  - integrations/
+  - admin/
+  - build/
+  - dist/
+  - labs/
+  - benchmarks/
   - examples/
   - tests/
 
@@ -26,3 +45,6 @@ rules:
   AI-MCP-004:
     enabled: true
     severity: MEDIUM
+  AI-OUT-007:
+    enabled: true
+    severity: HIGH

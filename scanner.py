@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 agentic-sec-gate (v2.0.0) — CI/CD & Non-Human Identity (NHI) Security Gate for AI Agents & LLMs.
-Zero external dependencies required (Python standard library only).
+Configuration uses PyYAML with strict schema validation.
 - .agentic-sec.yml repository configuration & --diff-only incremental scanning via Git.
 - Python AST taint tracking for prompt injection & excessive agent agency sinks.
 - MCP/RAG manifest security checks (AI-MCP-005, AI-RAG-006) & --ai-bom inventory export.
@@ -18,7 +18,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Set, Optional, Tuple
 
-VERSION = "2.0.0"
+from gate_core import GateError, diff_files, load_config as strict_load_config, parse_severities, safe_path
+
+from detection import python_findings, manifest_findings
+import hashlib
+from urllib.parse import urlsplit
+
+VERSION = "3.0.0rc2"
 CONFIG_FILENAME = ".agentic-sec.yml"
 
 SUPPORTED_EXTENSIONS = {
@@ -64,7 +70,7 @@ MODEL_REGEX = re.compile(
 )
 
 MCP_ENDPOINT_REGEX = re.compile(
-    r"""https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/?=&%-]*)?""",
+    r"""https?://[^\s'"<>\]})]+""",
 )
 
 BASE_RULES: List[Dict[str, Any]] = [
@@ -73,7 +79,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "HardcodedAIProviderAPIKey",
         "severity": "CRITICAL",
         "cvss_score": "9.8",
-        "framework": "OWASP LLM02 / NHI Governance",
+        "framework": "OWASP LLM02 (2025/2026) / ASI03 (2026)",
         "short_description": "Exposed AI provider API key or credential in source code",
         "full_description": (
             "Hardcoded API keys for LLM or AI providers (OpenAI, Anthropic, Google AI, HuggingFace) "
@@ -92,7 +98,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "ExcessiveAgentAgencyOrWildcardPermissions",
         "severity": "HIGH",
         "cvss_score": "8.8",
-        "framework": "OWASP LLM06 (Excessive Agency)",
+        "framework": "OWASP LLM06 (2025) / LLM03 (2026) / ASI02 (2026)",
         "short_description": "AI Agent configured with excessive permissions or unrestricted execution",
         "full_description": (
             "Autonomous AI Agents granted unrestricted code/shell execution or wildcard ('*') permissions "
@@ -110,7 +116,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "DirectPromptInjectionInterpolation",
         "severity": "MEDIUM",
         "cvss_score": "6.5",
-        "framework": "OWASP LLM01 (Prompt Injection)",
+        "framework": "OWASP LLM01 (2025/2026) / ASI01 (2026)",
         "short_description": "Direct external variable interpolation inside System Prompt",
         "full_description": (
             "Interpolating untrusted user or external variables directly inside system prompts blurs the boundary "
@@ -127,7 +133,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "InsecureUnencryptedMCPEndpoint",
         "severity": "MEDIUM",
         "cvss_score": "5.3",
-        "framework": "OWASP LLM07 / MCP Security",
+        "framework": "MCP Security / OWASP ASI04 (2026)",
         "short_description": "MCP server or AI tool endpoint communicating over unencrypted HTTP",
         "full_description": (
             "Model Context Protocol (MCP) servers and external agent tool connectors configured over plain HTTP "
@@ -144,7 +150,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "UnpinnedMCPServerOrWildcardBind",
         "severity": "HIGH",
         "cvss_score": "8.1",
-        "framework": "OWASP LLM07 / MCP Supply Chain",
+        "framework": "OWASP LLM03 (2025) / LLM04 (2026) / ASI04 (2026)",
         "short_description": "MCP server command unpinned or bound to all interfaces (0.0.0.0)",
         "full_description": (
             "Running MCP servers via unpinned package runners (e.g., npx/uvx without a pinned version) or binding "
@@ -161,7 +167,7 @@ BASE_RULES: List[Dict[str, Any]] = [
         "name": "InsecureVectorStoreOrRAGConnector",
         "severity": "HIGH",
         "cvss_score": "7.5",
-        "framework": "OWASP LLM08 / Vector & Embedding Stores",
+        "framework": "OWASP LLM08 (2025) / LLM09 (2026) / ASI06 (2026)",
         "short_description": "Vector database or RAG store configured over unencrypted HTTP or missing auth",
         "full_description": (
             "Vector stores and retrieval connectors (Pinecone, Qdrant, Weaviate, Chroma, pgvector) exposed over "
@@ -173,67 +179,25 @@ BASE_RULES: List[Dict[str, Any]] = [
             re.compile(r"""(?i)(qdrant|weaviate|chroma).{0,60}(allow_anonymous\s*[:=]\s*True|auth\s*[:=]\s*None)"""),
         ],
     },
+    {
+        "id": "AI-OUT-007",
+        "name": "UntrustedOutputToExecutionSink",
+        "severity": "HIGH",
+        "cvss_score": "8.0",
+        "framework": "OWASP LLM05 (2025) / LLM10 (2026) / ASI05 (2026)",
+        "short_description": "Potential untrusted data flow to code or shell execution",
+        "full_description": (
+            "Untrusted model or user output may reach a Python code execution sink or a subprocess "
+            "with shell execution enabled. Use typed, allowlisted operations and validate data outside the model."
+        ),
+        "patterns": [],
+    },
+
 ]
 
 
-def _parse_simple_yaml(raw_text: str) -> Dict[str, Any]:
-    cfg: Dict[str, Any] = {"fail_on": [], "ignore_paths": [], "rules": {}}
-    section: Optional[str] = None
-    current_rule: Optional[str] = None
-
-    for raw_line in raw_text.splitlines():
-        stripped = raw_line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-
-        indent = len(raw_line) - len(raw_line.lstrip(" "))
-
-        if indent == 0 and stripped.endswith(":"):
-            key = stripped[:-1].strip()
-            current_rule = None
-            section = key if key in ("fail_on", "ignore_paths", "rules") else None
-            continue
-
-        if section in ("fail_on", "ignore_paths") and stripped.startswith("- "):
-            val = stripped[2:].strip().strip("'\"")
-            cfg[section].append(val)
-        elif section == "rules":
-            if indent == 2 and stripped.endswith(":"):
-                current_rule = stripped[:-1].strip()
-                cfg["rules"].setdefault(current_rule, {})
-            elif current_rule and ":" in stripped:
-                k, v = [part.strip().strip("'\"") for part in stripped.split(":", 1)]
-                if v.lower() == "true":
-                    parsed_v: Any = True
-                elif v.lower() == "false":
-                    parsed_v = False
-                else:
-                    parsed_v = v.upper() if k == "severity" else v
-                cfg["rules"][current_rule][k] = parsed_v
-
-    return cfg
-
-
 def load_config(config_path: Path) -> Dict[str, Any]:
-    default_cfg: Dict[str, Any] = {"fail_on": [], "ignore_paths": [], "rules": {}}
-    if not config_path.exists():
-        return default_cfg
-
-    content = config_path.read_text(encoding="utf-8", errors="ignore")
-    try:
-        import yaml  # type: ignore
-        loaded = yaml.safe_load(content)
-        if isinstance(loaded, dict):
-            return {
-                "fail_on": loaded.get("fail_on") or [],
-                "ignore_paths": loaded.get("ignore_paths") or [],
-                "rules": loaded.get("rules") or {},
-            }
-    except Exception:
-        pass
-
-    return _parse_simple_yaml(content)
-
+    return strict_load_config(config_path, {r["id"] for r in BASE_RULES})
 
 def build_active_rules(rule_overrides: Dict[str, Any]) -> List[Dict[str, Any]]:
     active: List[Dict[str, Any]] = []
@@ -251,9 +215,9 @@ def build_active_rules(rule_overrides: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def is_ignored_path(rel_posix_path: str, ignore_paths: List[str]) -> bool:
-    normalized = rel_posix_path.lstrip("./").rstrip("/")
+    normalized = rel_posix_path.removeprefix("./").rstrip("/")
     for raw_ign in ignore_paths:
-        ign = str(raw_ign).replace("\\", "/").lstrip("./").rstrip("/")
+        ign = str(raw_ign).replace("\\", "/").removeprefix("./").rstrip("/")
         if not ign:
             continue
         if normalized == ign or normalized.startswith(ign + "/"):
@@ -261,49 +225,25 @@ def is_ignored_path(rel_posix_path: str, ignore_paths: List[str]) -> bool:
     return False
 
 
-def get_diff_files(repo_root: Path) -> List[Path]:
-    commands = [
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "--cached"],
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD~1", "HEAD"],
-    ]
-    for cmd in commands:
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(repo_root),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode == 0:
-                lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-                if lines:
-                    resolved = []
-                    for rel in lines:
-                        p = (repo_root / rel).resolve()
-                        if p.is_file():
-                            resolved.append(p)
-                    return sorted(set(resolved))
-        except OSError:
-            continue
-    return []
-
+def get_diff_files(repo_root: Path, base_ref: Optional[str] = None, head_ref: Optional[str] = None) -> List[Path]:
+    return diff_files(repo_root, base_ref, head_ref)
 
 def iter_target_files(
     target_path: Path,
     repo_root: Path,
     ignore_paths: List[str],
     diff_only: bool = False,
+    base_ref: Optional[str] = None,
+    head_ref: Optional[str] = None,
 ) -> List[Path]:
     if diff_only:
-        candidates = get_diff_files(repo_root)
+        candidates = get_diff_files(repo_root, base_ref, head_ref)
     elif target_path.is_file():
         candidates = [target_path]
     else:
         candidates = []
-        for root, dirs, filenames in os.walk(target_path):
-            dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
+        for root, dirs, filenames in os.walk(target_path, onerror=lambda error: (_ for _ in ()).throw(GateError("Directory traversal failed"))):
+            dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not (Path(root) / d).is_symlink()]
             for fname in filenames:
                 candidates.append(Path(root) / fname)
 
@@ -313,189 +253,61 @@ def iter_target_files(
             continue
         if fpath.suffix.lower() not in SUPPORTED_EXTENSIONS and not fpath.name.startswith(".env"):
             continue
-        try:
-            rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
-            try:
-                base_dir = target_path.resolve() if target_path.is_dir() else target_path.parent.resolve()
-                rel = fpath.resolve().relative_to(base_dir).as_posix()
-            except ValueError:
-                rel = fpath.as_posix()
+        rel = safe_path(fpath, repo_root).relative_to(repo_root.resolve()).as_posix()
 
         parts = set(rel.split("/"))
         if parts & IGNORED_DIRS:
             continue
         if is_ignored_path(rel, ignore_paths):
             continue
+        if not fpath.is_file():
+            raise GateError("Scan target is not a regular file")
         filtered.append(fpath)
 
     return sorted(set(filtered))
 
 
-def _expr_uses_taint(node: Optional[ast.AST], tainted: Set[str]) -> bool:
-    if node is None:
-        return False
-    if isinstance(node, ast.Name):
-        return node.id in tainted or node.id.lower() in TAINT_SOURCE_NAMES
-    if isinstance(node, ast.JoinedStr):
-        return any(_expr_uses_taint(v, tainted) for v in node.values)
-    if isinstance(node, ast.FormattedValue):
-        return _expr_uses_taint(node.value, tainted)
-    if isinstance(node, ast.BinOp):
-        return _expr_uses_taint(node.left, tainted) or _expr_uses_taint(node.right, tainted)
-    if isinstance(node, ast.Attribute):
-        return _expr_uses_taint(node.value, tainted)
-    if isinstance(node, ast.Subscript):
-        return _expr_uses_taint(node.value, tainted) or _expr_uses_taint(node.slice, tainted)
-    if isinstance(node, ast.Call):
-        func_name = ""
-        if isinstance(node.func, ast.Name):
-            func_name = node.func.id
-        elif isinstance(node.func, ast.Attribute):
-            func_name = node.func.attr
-        if func_name in TAINT_SOURCE_CALLS:
-            return True
-        if _expr_uses_taint(node.func, tainted):
-            return True
-        return any(_expr_uses_taint(arg, tainted) for arg in node.args) or any(
-            _expr_uses_taint(kw.value, tainted) for kw in node.keywords
-        )
-    return any(_expr_uses_taint(child, tainted) for child in ast.iter_child_nodes(node))
-
-
-def _extract_target_names(target: ast.AST) -> List[str]:
-    if isinstance(target, ast.Name):
-        return [target.id]
-    if isinstance(target, (ast.Tuple, ast.List)):
-        names: List[str] = []
-        for elt in target.elts:
-            names.extend(_extract_target_names(elt))
-        return names
-    return []
-
-
-def _scan_python_ast(
-    content: str,
-    rel_path: str,
-    lines: List[str],
-    rules_by_id: Dict[str, Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    ast_findings: List[Dict[str, Any]] = []
-    try:
-        tree = ast.parse(content, filename=rel_path)
-    except SyntaxError:
-        return ast_findings
-
-    def add_finding(rule_id: str, lineno: int) -> None:
-        rule = rules_by_id.get(rule_id)
-        if not rule or lineno < 1 or lineno > len(lines):
-            return
-        line_text = lines[lineno - 1]
-        if "# nosec" in line_text or "// nosec" in line_text:
-            return
-        ast_findings.append({
-            "rule_id": rule["id"],
-            "rule_name": rule["name"],
-            "severity": rule["severity"],
-            "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
-            "cvss_score": rule["cvss_score"],
-            "framework": rule["framework"],
-            "message": rule["short_description"],
-            "file": rel_path,
-            "line": lineno,
-            "snippet": line_text.strip()[:160],
-        })
-
-    def analyze_body(stmts: List[ast.stmt], initial_taint: Set[str]) -> None:
-        tainted: Set[str] = set(initial_taint)
-        for stmt in stmts:
-            lineno = getattr(stmt, "lineno", 1)
-
-            if isinstance(stmt, ast.Assign):
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                for tgt in stmt.targets:
-                    t_names = _extract_target_names(tgt)
-                    for t_name in t_names:
-                        if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                            add_finding("AI-PRM-003", lineno)
-                        if rhs_tainted:
-                            tainted.add(t_name)
-                        elif t_name in tainted:
-                            tainted.discard(t_name)
-
-            elif isinstance(stmt, ast.AnnAssign):
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                t_names = _extract_target_names(stmt.target)
-                for t_name in t_names:
-                    if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                        add_finding("AI-PRM-003", lineno)
-                    if rhs_tainted:
-                        tainted.add(t_name)
-
-            elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
-                t_name = stmt.target.id
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                    add_finding("AI-PRM-003", lineno)
-                if rhs_tainted or t_name in tainted:
-                    tainted.add(t_name)
-
-            for sub_node in ast.walk(stmt):
-                if isinstance(sub_node, ast.Call):
-                    callee = ""
-                    if isinstance(sub_node.func, ast.Name):
-                        callee = sub_node.func.id
-                    elif isinstance(sub_node.func, ast.Attribute):
-                        callee = sub_node.func.attr
-                    if callee in AGENT_TOOL_SINKS:
-                        add_finding("AI-AGT-002", getattr(sub_node, "lineno", lineno))
-
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn_taint = set(tainted)
-                for arg in stmt.args.args + stmt.args.kwonlyargs:
-                    if arg.arg.lower() in TAINT_SOURCE_NAMES:
-                        fn_taint.add(arg.arg)
-                analyze_body(stmt.body, fn_taint)
-            elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
-                analyze_body(stmt.body, set(tainted))
-                if getattr(stmt, "orelse", None):
-                    analyze_body(stmt.orelse, set(tainted))
-            elif isinstance(stmt, ast.With):
-                analyze_body(stmt.body, set(tainted))
-            elif isinstance(stmt, ast.Try):
-                analyze_body(stmt.body, set(tainted))
-                for handler in stmt.handlers:
-                    analyze_body(handler.body, set(tainted))
-                if stmt.orelse:
-                    analyze_body(stmt.orelse, set(tainted))
-                if stmt.finalbody:
-                    analyze_body(stmt.finalbody, set(tainted))
-
-    analyze_body(tree.body, set())
-    return ast_findings
+def _semantic_finding(rule, rel_path, lineno):
+    return {
+        "rule_id": rule["id"],
+        "rule_name": rule["name"],
+        "severity": rule["severity"],
+        "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
+        "cvss_score": rule["cvss_score"],
+        "framework": rule["framework"],
+        "message": rule["short_description"],
+        "file": rel_path,
+        "line": lineno,
+        "snippet": "[redacted]",
+    }
 
 
 def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return findings
+        safe_path(file_path, repo_root)
+        if file_path.stat().st_size > 5 * 1024 * 1024:
+            raise GateError("File exceeds 5 MiB scan limit")
+        content = file_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise GateError("Unable to read scan target") from exc
 
-    try:
-        rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        rel_path = file_path.as_posix()
+    rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
 
     lines = content.splitlines()
     seen: Set[Tuple[str, str, int]] = set()
 
     for line_num, line in enumerate(lines, start=1):
-        if "# nosec" in line or "// nosec" in line:
-            continue
 
         for rule in active_rules:
+            if file_path.suffix.lower() == ".py" and rule["id"] == "AI-PRM-003":
+                continue
+            if file_path.suffix.lower() in {".yaml", ".yml", ".json"} and rule["id"] == "AI-MCP-005":
+                continue
             for pattern in rule["patterns"]:
+                if (file_path.suffix.lower() == ".py" and rule["id"] == "AI-MCP-005"
+                        and "npx|uvx" in pattern.pattern):
+                    continue
                 if pattern.search(line):
                     key = (rule["id"], rel_path, line_num)
                     if key not in seen:
@@ -510,17 +322,21 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
                             "message": rule["short_description"],
                             "file": rel_path,
                             "line": line_num,
-                            "snippet": line.strip()[:160],
+                            "snippet": "[redacted]",
                         })
                     break
 
+    rules_by_id = {r["id"]: r for r in active_rules}
+    semantic = []
     if file_path.suffix.lower() == ".py":
-        rules_by_id = {r["id"]: r for r in active_rules}
-        for ast_item in _scan_python_ast(content, rel_path, lines, rules_by_id):
-            key = (ast_item["rule_id"], ast_item["file"], ast_item["line"])
-            if key not in seen:
-                seen.add(key)
-                findings.append(ast_item)
+        semantic = python_findings(content, rel_path)
+    elif file_path.suffix.lower() in {".json", ".yaml", ".yml"}:
+        semantic = [(rule_id, 1) for rule_id in manifest_findings(content, file_path.suffix.lower())]
+    for rule_id, line in semantic:
+        key = (rule_id, rel_path, line)
+        if rule_id in rules_by_id and key not in seen:
+            seen.add(key)
+            findings.append(_semantic_finding(rules_by_id[rule_id], rel_path, line))
 
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule_id"]))
     return findings
@@ -537,24 +353,31 @@ def build_ai_bom(
     files_rel: List[str] = []
 
     for fpath in scanned_files:
-        try:
-            rel = fpath.resolve().relative_to(repo_root.resolve()).as_posix()
-        except ValueError:
-            rel = fpath.as_posix()
+        rel = safe_path(fpath, repo_root).relative_to(repo_root.resolve()).as_posix()
         files_rel.append(rel)
 
         try:
-            text = fpath.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+            if fpath.stat().st_size > 5 * 1024 * 1024:
+                raise GateError("Inventory file exceeds scan budget")
+            text = fpath.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise GateError("Unable to build inventory") from exc
 
         for m in MODEL_REGEX.findall(text):
             models_found.add(m.lower())
 
         for ep in MCP_ENDPOINT_REGEX.findall(text):
-            low = ep.lower()
-            if any(k in low for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
-                endpoints_found.add(ep.rstrip("\",');"))
+            try:
+                parsed = urlsplit(ep)
+                host = parsed.hostname
+                if not host or parsed.username is not None or parsed.password is not None:
+                    continue
+                port = parsed.port
+            except ValueError:
+                continue
+            if any(k in ep.lower() for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
+                authority = f"[{host}]" if ":" in host else host
+                endpoints_found.add(f"{parsed.scheme}://{authority}" + (f":{port}" if port else ""))
 
     by_severity: Dict[str, int] = {}
     for f in findings:
@@ -595,7 +418,7 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
             },
             "properties": {
                 "tags": ["security", "ai-security", "nhi", "owasp-llm", r["severity"].lower()],
-                "precision": "high",
+                "precision": "medium",
                 "security-severity": r["cvss_score"],
                 "risk-severity": r["severity"],
                 "framework": r["framework"],
@@ -618,6 +441,11 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
                     }
                 }
             ],
+            "partialFingerprints": {
+                "agenticSecGate/v1": hashlib.sha256(
+                    f"{f['rule_id']}:{f['file']}:{f['line']}".encode("utf-8")
+                ).hexdigest(),
+            },
             "properties": {
                 "severity": f["severity"],
                 "cvss_score": f["cvss_score"],
@@ -647,10 +475,10 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
 def parse_fail_severities(raw_value: str) -> Set[str]:
     if not raw_value:
         return set()
-    return {item.strip().upper() for item in raw_value.split(",") if item.strip()}
+    return parse_severities(raw_value)
 
 
-def main() -> int:
+def _main() -> int:
     parser = argparse.ArgumentParser(
         description="agentic-sec-gate — CI/CD & NHI Security Gate for AI Agents and LLMs"
     )
@@ -658,7 +486,11 @@ def main() -> int:
     parser.add_argument("--config", default=CONFIG_FILENAME, help="Path to .agentic-sec.yml config file")
     parser.add_argument("--sarif", default=None, help="Output file path for SARIF 2.1.0 report")
     parser.add_argument("--ai-bom", default=None, help="Output file path for AI Bill of Materials (JSON)")
-    parser.add_argument("--diff-only", action="store_true", help="Scan only files modified in Git diff")
+    parser.add_argument("--diff-only", action="store_true", help="Scan changed files between explicit Git refs")
+    parser.add_argument("--base-ref")
+    parser.add_argument("--head-ref")
+    parser.add_argument("--mode", choices=("audit", "enforce"), default="enforce")
+    parser.add_argument("--include-ignored", action="store_true", help="Include configured ignore paths (for isolated fixtures)")
     parser.add_argument(
         "--fail-on",
         default=None,
@@ -672,17 +504,24 @@ def main() -> int:
     args = parser.parse_args()
 
     repo_root = Path.cwd().resolve()
-    target = (repo_root / args.path).resolve() if not os.path.isabs(args.path) else Path(args.path).resolve()
+    target = repo_root / args.path if not os.path.isabs(args.path) else Path(args.path)
     if not target.exists():
-        print(f"[agentic-sec-gate] Error: target path '{args.path}' does not exist.", file=sys.stderr)
+        print("[agentic-sec-gate] Error: target path does not exist.", file=sys.stderr)
         return 2
 
-    cfg_path = (repo_root / args.config).resolve() if not os.path.isabs(args.config) else Path(args.config).resolve()
+    cfg_path = repo_root / args.config if not os.path.isabs(args.config) else Path(args.config)
+    if cfg_path.exists():
+        safe_path(cfg_path, repo_root)
     config = load_config(cfg_path)
     active_rules = build_active_rules(config.get("rules") or {})
-    ignore_paths = config.get("ignore_paths") or []
+    target = safe_path(target, repo_root)
+    ignore_paths = [] if args.include_ignored else (config.get("ignore_paths") or [])
 
-    files = iter_target_files(target, repo_root, ignore_paths, diff_only=args.diff_only)
+    if args.diff_only and target != repo_root:
+        raise GateError("--diff-only requires --path .")
+    files = iter_target_files(target, repo_root, ignore_paths, diff_only=args.diff_only, base_ref=args.base_ref, head_ref=args.head_ref)
+    if not files and not args.diff_only:
+        raise GateError("No eligible files scanned; check path and policy")
 
     all_findings: List[Dict[str, Any]] = []
     for fpath in files:
@@ -702,13 +541,19 @@ def main() -> int:
 
     if args.fail_on_error:
         blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
+    if args.mode == "audit":
+        if args.fail_on or args.fail_on_error:
+            raise GateError("Audit mode cannot be combined with explicit blocking flags")
+        blocking_severities.clear()
+    elif not blocking_severities:
+        blocking_severities.update(DEFAULT_FAIL_SEVERITIES)
 
     blocked_items = (
         [f for f in all_findings if f["severity"] in blocking_severities]
         if blocking_severities
         else []
     )
-    gate_status = "BLOCKED" if blocked_items else "PASSED"
+    gate_status = "AUDIT" if args.mode == "audit" else ("BLOCKED" if blocked_items else "PASSED")
 
     mode_label = "diff-only" if args.diff_only else "full"
     print(
@@ -745,6 +590,14 @@ def main() -> int:
         return 1
 
     return 0
+
+
+def main() -> int:
+    try:
+        return _main()
+    except (GateError, OSError, UnicodeError, RecursionError) as exc:
+        print(f"[INCOMPLETE] {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

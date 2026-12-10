@@ -1,44 +1,95 @@
-# agentic-sec-gate
+# Agentic Sec Gate | AI Security & Agent Governance
 
-CI/CD Security Gate for AI Agents, LLMs, and MCP Servers — enforcing **Non-Human Identity (NHI)** governance, **AST taint analysis**, **MCP/RAG manifest checks**, and **OWASP Top 10 for LLM** controls before production deployment.
+**v3.0.0rc2 — validated reference implementation, not production certification**
 
-## Implemented Security Controls
+Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
-| Rule ID | Category / Standard | Severity | CVSS | What It Detects |
-| ::-- | ::--- | ::-- | ::-- | ::--- |
-| `AI-NHI-001` | OWASP LLM02 / NHI Governance | **CRITICAL** | `9.8` | Hardcoded LLM/Agent API keys (`OpenAI`, `Anthropic`, `Google AI`, hHuggingFace`) instead of vault injection (`CyberArk Conjur`, `Vault`, `AWS Secrets Manager`). |
-| `AI-AGT-002` | OWASP LLM06 (Excessive Agency) | **HIGH** | `8.8` | Autonomous agents configured with unrestricted shell/code execution, wildcard (`*`) permissions, or `ShellTool`/`BashProcess`/`PythonREPLTool` sinks. |
-| `AI-MCP-005` | OWASP LLM07 / MCP Supply Chain | **HIGH** | `8.1` | Unpinned MCP server commands (`npx`/`uvx` without pinned version) or listeners bound to `0.0.0.0`. |
-| `AI-RAG-006` | OWASP LLM08 / Vector & Data Stores | **HIGH** | `7.5` | Vector databases and RAG connectors (`Pinecone`, `Qdrant`, `Weaviate`, `Chroma`, `pgvector`) over unencrypted `http://` or missing auth. |
-| `AI-PRM-003` | OWASP LLM01 (Prompt Injection) | **MEDIUM** | `6.5` | Direct or AST-propagated external/tainted variables inside `system_prompt` / `system_message` / `instructions`. |
-| `AI-MCP-004` | OWASP LLM07 / MCP Security | **MEDIUM** | `5.3` | Unencrypted `http://` endpoints configured for MCP servers or external agent tools. |
+Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through deterministic static analysis, identity governance and a local runtime authorization reference implementation. The core requires no LLM API, cloud account or real credentials.
 
-## Quick Start
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Source code and PR] --> B[AI-SAST / trusted blob scanner]
+    B --> C[SARIF / AI-BOM / security gate]
+    D[Agent inventory and trusted MCP registry] --> E[NHI governance]
+    E --> F[Risk report / CycloneDX inventory]
+    C --> G[Security Command Center]
+    F --> G
+    H[Synthetic agent] --> I[Runtime Guard]
+    I --> J{Policy decision}
+    J -->|Allow| K[Trusted local tool]
+    J -->|Review| L[Separate approver]
+    J -->|Deny| M[Audit event]
+    L --> I
+    K --> M
+```
+
+## Quick start (Python 3.10–3.13)
 
 ```bash
-# Audit mode (non-blocking) with SARIF 2.1.0 and AI-BOM inventory export
-python scanner.py --path examples --sarif ai-sec-results.sarif --ai-bom ai-bom.json
-
-# Incremental PR scan (only modified files in Git diff)
-python scanner.py --diff-only --fail-on CRITICAL,HIGH
-
-# Full blocking gate for CRITICAL and HIGH findings
-python scanner.py --path . --fail-on CRITICAL,HIGH
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python -m benchmarks.smoke
+python -m benchmarks.framework_matrix
+python security_lab.py
+python runtime_lab.py
 ```
 
-### Repository Configuration (`.agentic-sec.yml`) & Inline Suppression
+### DevSecOps demonstration
 
-Customize `fail_on`, `ignore_paths`, and rule `enabled`/`severity` via `.agentic-sec.yml` at the repository root, or suppress validated exceptions inline using `# nosec` / `// nosec`:
-
-```python
-INTERNAL_LAB_ENDPOINT = "http://lab-mock-mcp.local/health"  # nosec: isolated local lab network
+```bash
+python scanner.py --path examples --include-ignored --mode audit --sarif ai-sec-results.sarif --ai-bom ai-bom.json
+python scanner.py --path examples --include-ignored --mode enforce
 ```
 
-## Author
+The second command intentionally exits 1 on the vulnerable fixtures. Exit codes: 0 = completed, 1 = blocked, 2 = incomplete/error. An audit does not block on findings; incomplete scans still fail.
 
-**Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps  
-[LinkedIn](https://www.linkedin.com/in/leandro-eloy-security)
+### Governance and Command Center
 
-## GitHub Code Scanning Output
+```bash
+python governance_cli.py --inventory labs/inventory.json --registry labs/registry.json --bom governance-bom.json > governance-report.json
+python dashboard.py --sarif ai-sec-results.sarif --governance governance-report.json --output dashboard.html
+```
 
-![GitHub Code Scanning Output](docs/code-scanning-output.png)
+Open dashboard.html locally. The displayed counts come from actual supplied reports. Download the report bundle and installable wheel from a successful GitHub Actions run.
+
+## Modules
+
+| Module | Evidence / scope |
+| --- | --- |
+| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration, basic text heuristics |
+| Framework matrix | Six framework-shaped static fixture patterns; no installed SDK execution |
+| NHI Guardian | Manifest-based identity ownership, expiry, privilege/scope validation, risk scoring and graph |
+| MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
+| Provider adapters | Read-only Vault entity and Conjur host metadata clients with mocked contracts; no live verification |
+| AI-BOM | Heuristic scanner inventory and CycloneDX 1.6 component/dependency subset |
+| Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
+| Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
+| Runtime Guard | In-process authorization, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
+| Trusted Git scan | Base-policy scan of Git blobs; exact content-bound expiring exceptions; independent workflow protection still required |
+
+## Validation
+
+Run the full test suite and both corpora on the exact commit under review. CI tests Python 3.10–3.13, builds and installs a wheel, measures branch coverage and publishes report artifacts. Generated framework fixtures are correlated and are not a benchmark of general detection accuracy. See [validation and residual risks](docs/VALIDATION.md).
+
+## Documentation
+
+- [Architecture, threat model and OWASP mapping](docs/THREAT_MODEL.md)
+- [Governance and provider adapters](docs/GOVERNANCE.md)
+- [Security automation](docs/AUTOMATION.md)
+- [Command Center](docs/DASHBOARD.md)
+- [Runtime Guard](docs/RUNTIME.md)
+- [Administration and release gates](docs/ADMINISTRATION.md)
+- [Roadmap and acceptance status](docs/ROADMAP.md)
+- [Interview demo and reproducibility](docs/DEMO.md)
+
+## Important boundaries
+
+No live LLM, real banking transaction, vault connection, production identity federation or distributed isolation is proven. The gateway is an in-process reference implementation, not a non-bypassable network security boundary. GitHub ruleset settings must be applied and verified by an authorized administrator. No claim of OWASP certification, complete protection or production readiness is made. Public source visibility does not itself grant a license; licensing is pending owner selection.
+
+Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
+
+## LLM security assurance
+
+[OWASP LLM 2026 control matrix](docs/LLM_ASSURANCE.md): all ten categories mapped to reference controls and remaining gaps. Added bounded JSON, output policies, secret-field rejection, immutable tenant evidence, source quote checking, artifact hash verification and resilience regressions. Synthetic tests are not full protection or certification.

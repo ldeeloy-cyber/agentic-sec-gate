@@ -1,0 +1,14 @@
+# Engineering roadmap — v3.0.0rc2 status
+
+| Phase | Implemented and tested in reference implementation | Still required for full scope |
+| --- | --- | --- |
+| 2.1 | Strict policy, explicit Git refs, audit/enforce/error, trusted blob scanner, content-bound exceptions, CI, wheel | Activate admin protection, select license, independent trusted workflow, main SARIF/attestation run |
+| 2.2 | Bounded dataflow, seven rules, structured MCP/RAG, six framework-shaped patterns, 16 smoke + 384 generated regression fixtures | Independent corpus, JS/TS semantic analysis, full interprocedural and framework SDK integration, stable fingerprints across line edits |
+| 2.3 | NHI inventory, graph, drift registry, risk scoring, minimal provider GET adapters, CycloneDX subset | Live authorized Conjur/Vault validation, effective permissions, rotation, full AI/ML-BOM schema validation |
+| 2.4 | Synthetic security lab, review-only deterministic remediation, scheduled CI, pinned actions | Live controlled LLM red-team tool integrations, isolated automatic PR proposals, alert/ticket integrations |
+| 2.5 | HTML report, local JSON API, role/tenant tests | Production OIDC, durable database, immutable audit, trends and multi-tenant deployment |
+| 3.0 | Local reference gateway, approvals, rate/breaker/kill switch, synthetic banking/RAG | Non-bypassable network/process mediation, workload federation, egress controls, distributed state and external telemetry |
+
+Final release gate: three review passes (functional, adversarial/security, architecture/operations), evidence on the exact head commit, independent review and administrative protection. This is a release candidate, not full production completion. No fabricated claims or metrics.
+
+RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categories (see LLM_ASSURANCE.md). This does not eliminate the remaining production tasks in the table.

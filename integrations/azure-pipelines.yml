@@ -1,0 +1,21 @@
+# Reference Azure Pipelines template. Review pool, permissions and branch policies.
+trigger:
+  - main
+pr:
+  - main
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: '3.11'
+  - script: |
+      python -m pip install -r requirements.txt
+      python -m unittest discover -s tests -v
+      python -m benchmarks.framework_matrix
+    displayName: Tests
+  - script: python scanner.py --mode enforce --sarif results.sarif --ai-bom ai-bom.json
+    displayName: Agentic security gate
+  - publish: results.sarif
+    artifact: agentic-sarif
+    condition: succeededOrFailed()
