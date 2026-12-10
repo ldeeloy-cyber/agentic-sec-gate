@@ -3,7 +3,6 @@ fail_on:
   - HIGH
 
 ignore_paths:
-  - demo/validation_fixture.py
   - scanner.py
   - gate_core.py
   - detection.py
