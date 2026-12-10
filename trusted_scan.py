@@ -16,7 +16,8 @@ from exceptions import validate_exceptions, partition
 SAFE_SHA = re.compile(r"^[0-9a-f]{40}$")
 PROTECTED = {".agentic-sec.yml", "scanner.py", "gate_core.py", "detection.py",
              "governance.py", "runtime_guard.py", "trusted_scan.py", "exceptions.py",
-             "requirements.txt", "pyproject.toml", ".gitignore"}
+             "requirements.txt", "pyproject.toml", ".gitignore", "llm_controls.py", "providers.py",
+             "dashboard.py", "remediation.py", "governance_cli.py"}
 
 
 def paths_from_git(root, base, head):

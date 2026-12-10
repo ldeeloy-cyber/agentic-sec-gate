@@ -17,4 +17,4 @@ agentic-dashboard = "dashboard:main"
 agentic-trusted-scan = "trusted_scan:main"
 
 [tool.setuptools]
-py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers"]
+py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers", "llm_controls"]

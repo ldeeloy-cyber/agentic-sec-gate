@@ -12,6 +12,7 @@ ignore_paths:
   - security_lab.py
   - dashboard.py
   - runtime_guard.py
+  - llm_controls.py
   - runtime_lab.py
   - trusted_scan.py
   - exceptions.py

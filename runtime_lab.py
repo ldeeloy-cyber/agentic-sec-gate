@@ -18,15 +18,18 @@ def create_demo(clock=None, limit=50):
     gateway.add_principal("operator", "installation", credentials["operator"], "operator")
     gateway.register_tool(Tool("balance", "balance:read", False,
                                lambda a, t: a == {"account": t},
-                               lambda a, t: {"synthetic_balance": 1000}))
+                               lambda a, t: {"synthetic_balance": 1000},
+                               output_policy=lambda o,t: type(o) is dict and set(o)=={"synthetic_balance"} and type(o["synthetic_balance"]) is int))
     gateway.register_tool(Tool("payment", "payment:simulate", True,
                                lambda a, t: set(a) == {"account", "amount"} and a["account"] == t
                                and type(a["amount"]) is int and 0 < a["amount"] <= 100,
                                lambda a, t: {"simulation": True, "amount": a["amount"]},
-                               lambda a, t: f"Simulate payment of {a['amount']} units from {t}"))
+                               lambda a, t: f"Simulate payment of {a['amount']} units from {t}",
+                               lambda o,t: type(o) is dict and set(o)=={"simulation","amount"} and o["simulation"] is True and type(o["amount"]) is int))
     gateway.register_tool(Tool("rag", "rag:read", False,
                                lambda a, t: a == {"document": t + "-public"},
-                               lambda a, t: {"document": t + "-public", "content": "Synthetic public record"}))
+                               lambda a, t: {"document": t + "-public", "content": "Synthetic public record"},
+                               output_policy=lambda o,t: type(o) is dict and set(o)=={"document","content"} and o["document"]==t+"-public" and type(o["content"]) is str))
     gateway.seal()
     return gateway, credentials
 

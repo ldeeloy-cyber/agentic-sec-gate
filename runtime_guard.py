@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from gate_core import GateError
 from governance import identifier, require
+from llm_controls import bounded_json, output_guard, public_text
 
 
 def token_hash(token):
@@ -22,13 +23,8 @@ def token_hash(token):
 
 
 def canonical(args):
-    require(isinstance(args, dict) and len(args) <= 20, "Invalid tool arguments")
-    try:
-        raw = json.dumps(args, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    except (ValueError, TypeError, RecursionError) as exc:
-        raise GateError("Invalid tool arguments") from exc
-    require(len(raw) <= 8192, "Arguments exceed limit")
-    return raw
+    require(type(args) is dict and len(args) <= 20, "Invalid tool arguments")
+    return bounded_json(args)
 
 
 @dataclass(frozen=True)
@@ -39,6 +35,7 @@ class Tool:
     validator: object
     handler: object
     review: object = None
+    output_policy: object = None
 
 
 class Gateway:
@@ -85,7 +82,8 @@ class Gateway:
             identifier(tool.scope)
             require(tool.name not in self._tools and type(tool.approval) is bool and
                     callable(tool.validator) and callable(tool.handler) and
-                    (not tool.approval or callable(tool.review)), "Invalid tool")
+                    (not tool.approval or callable(tool.review)) and
+                    (tool.output_policy is None or callable(tool.output_policy)), "Invalid tool")
             self._tools[tool.name] = tool
 
     def seal(self):
@@ -138,12 +136,14 @@ class Gateway:
             tool = self._tools.get(tool_name) if isinstance(tool_name, str) else None
             if not tool or tool.scope not in principal[3]:
                 return self._event("DENY", "tool_not_authorized", principal)
-            if self._failures.get(tool.name, 0) >= self.failure_limit:
+            breaker_key = (principal[1], tool.name)
+            if self._failures.get(breaker_key, 0) >= self.failure_limit:
                 return self._event("DENY", "circuit_open", principal, tool)
             try:
                 raw = canonical(args)
                 clean = json.loads(raw)
-                if tool.validator(clean, principal[1]) is not True:
+                # Validators receive an isolated copy, not the authorized handler arguments.
+                if tool.validator(json.loads(raw), principal[1]) is not True:
                     return self._event("DENY", "argument_policy", principal, tool)
             except Exception:
                 return self._event("DENY", "argument_policy", principal, tool)
@@ -151,10 +151,11 @@ class Gateway:
             self._purge()
             if tool.approval:
                 if approval_id is None:
-                    if len(self._requests) >= 1000:
+                    if len(self._requests) >= 1000 or sum(v['agent'] == principal[0] for v in self._requests.values()) >= 10:
                         return self._event("DENY", "approval_queue_full", principal, tool)
                     try:
-                        review = tool.review(clean, principal[1])
+                        review = tool.review(json.loads(raw), principal[1])
+                        public_text(review)
                         require(isinstance(review, str) and 0 < len(review) <= 512 and
                                 not any(ord(c) < 32 or ord(c) == 127 for c in review), "Invalid approval review")
                     except Exception:
@@ -178,13 +179,13 @@ class Gateway:
                 output = tool.handler(clean, principal[1])
                 # Validate JSON serializability and bound response. Trusted handlers
                 # must enforce their own resource ownership and output classification.
-                encoded = json.dumps(output, allow_nan=False).encode()
-                if len(encoded) > 16384:
-                    raise GateError("Tool response too large")
+                encoded = output_guard(output)
+                if tool.output_policy is not None and tool.output_policy(json.loads(encoded), principal[1]) is not True:
+                    raise GateError("Tool response policy rejected")
             except Exception:
-                self._failures[tool.name] = self._failures.get(tool.name, 0) + 1
+                self._failures[breaker_key] = self._failures.get(breaker_key, 0) + 1
                 return self._event("ERROR", "tool_failure", principal, tool)
-            self._failures[tool.name] = 0
+            self._failures[breaker_key] = 0
             result = self._event("ALLOW", "policy_satisfied", principal, tool)
             result["result"] = json.loads(encoded)
             return result
