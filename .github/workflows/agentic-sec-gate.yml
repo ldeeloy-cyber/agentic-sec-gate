@@ -85,9 +85,15 @@ jobs:
           if-no-files-found: error
   package:
     needs: [tests, runtime-boundary]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Enforce upstream test results
+        env:
+          TESTS_RESULT: ${{ needs.tests.result }}
+          RUNTIME_RESULT: ${{ needs.runtime-boundary.result }}
+        run: test "$TESTS_RESULT" = success && test "$RUNTIME_RESULT" = success
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

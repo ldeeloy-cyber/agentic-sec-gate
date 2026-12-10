@@ -1,6 +1,8 @@
+# Reference only: configure as an independently managed organization-required workflow.
+# Do not copy into a candidate-controlled workflow and claim independent enforcement.
 name: trusted-policy-base
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
