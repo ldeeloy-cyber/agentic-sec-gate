@@ -20,7 +20,11 @@ from typing import Dict, List, Any, Set, Optional, Tuple
 
 from gate_core import GateError, diff_files, load_config as strict_load_config, parse_severities, safe_path
 
-VERSION = "2.1.0"
+from detection import python_findings, manifest_findings
+import hashlib
+from urllib.parse import urlsplit
+
+VERSION = "2.2.0"
 CONFIG_FILENAME = ".agentic-sec.yml"
 
 SUPPORTED_EXTENSIONS = {
@@ -66,7 +70,7 @@ MODEL_REGEX = re.compile(
 )
 
 MCP_ENDPOINT_REGEX = re.compile(
-    r"""https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/?=&%-]*)?""",
+    r"""https?://[^\s'"<>\]})]+""",
 )
 
 BASE_RULES: List[Dict[str, Any]] = [
@@ -175,6 +179,20 @@ BASE_RULES: List[Dict[str, Any]] = [
             re.compile(r"""(?i)(qdrant|weaviate|chroma).{0,60}(allow_anonymous\s*[:=]\s*True|auth\s*[:=]\s*None)"""),
         ],
     },
+    {
+        "id": "AI-OUT-007",
+        "name": "UntrustedOutputToExecutionSink",
+        "severity": "HIGH",
+        "cvss_score": "8.0",
+        "framework": "OWASP LLM05 (2025) / ASI05 (2026)",
+        "short_description": "Potential untrusted data flow to code or shell execution",
+        "full_description": (
+            "Untrusted model or user output may reach a Python code execution sink or a subprocess "
+            "with shell execution enabled. Use typed, allowlisted operations and validate data outside the model."
+        ),
+        "patterns": [],
+    },
+
 ]
 
 
@@ -257,145 +275,19 @@ def iter_target_files(
     return sorted(set(filtered))
 
 
-def _expr_uses_taint(node: Optional[ast.AST], tainted: Set[str]) -> bool:
-    if node is None:
-        return False
-    if isinstance(node, ast.Name):
-        return node.id in tainted or node.id.lower() in TAINT_SOURCE_NAMES
-    if isinstance(node, ast.JoinedStr):
-        return any(_expr_uses_taint(v, tainted) for v in node.values)
-    if isinstance(node, ast.FormattedValue):
-        return _expr_uses_taint(node.value, tainted)
-    if isinstance(node, ast.BinOp):
-        return _expr_uses_taint(node.left, tainted) or _expr_uses_taint(node.right, tainted)
-    if isinstance(node, ast.Attribute):
-        return _expr_uses_taint(node.value, tainted)
-    if isinstance(node, ast.Subscript):
-        return _expr_uses_taint(node.value, tainted) or _expr_uses_taint(node.slice, tainted)
-    if isinstance(node, ast.Call):
-        func_name = ""
-        if isinstance(node.func, ast.Name):
-            func_name = node.func.id
-        elif isinstance(node.func, ast.Attribute):
-            func_name = node.func.attr
-        if func_name in TAINT_SOURCE_CALLS:
-            return True
-        if _expr_uses_taint(node.func, tainted):
-            return True
-        return any(_expr_uses_taint(arg, tainted) for arg in node.args) or any(
-            _expr_uses_taint(kw.value, tainted) for kw in node.keywords
-        )
-    return any(_expr_uses_taint(child, tainted) for child in ast.iter_child_nodes(node))
-
-
-def _extract_target_names(target: ast.AST) -> List[str]:
-    if isinstance(target, ast.Name):
-        return [target.id]
-    if isinstance(target, (ast.Tuple, ast.List)):
-        names: List[str] = []
-        for elt in target.elts:
-            names.extend(_extract_target_names(elt))
-        return names
-    return []
-
-
-def _scan_python_ast(
-    content: str,
-    rel_path: str,
-    lines: List[str],
-    rules_by_id: Dict[str, Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    ast_findings: List[Dict[str, Any]] = []
-    try:
-        tree = ast.parse(content, filename=rel_path)
-    except SyntaxError as exc:
-        raise GateError(f"Python parsing failed: {rel_path}") from exc
-
-    def add_finding(rule_id: str, lineno: int) -> None:
-        rule = rules_by_id.get(rule_id)
-        if not rule or lineno < 1 or lineno > len(lines):
-            return
-        line_text = lines[lineno - 1]
-        ast_findings.append({
-            "rule_id": rule["id"],
-            "rule_name": rule["name"],
-            "severity": rule["severity"],
-            "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
-            "cvss_score": rule["cvss_score"],
-            "framework": rule["framework"],
-            "message": rule["short_description"],
-            "file": rel_path,
-            "line": lineno,
-            "snippet": "[redacted]",
-        })
-
-    def analyze_body(stmts: List[ast.stmt], initial_taint: Set[str]) -> None:
-        tainted: Set[str] = set(initial_taint)
-        for stmt in stmts:
-            lineno = getattr(stmt, "lineno", 1)
-
-            if isinstance(stmt, ast.Assign):
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                for tgt in stmt.targets:
-                    t_names = _extract_target_names(tgt)
-                    for t_name in t_names:
-                        if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                            add_finding("AI-PRM-003", lineno)
-                        if rhs_tainted:
-                            tainted.add(t_name)
-                        elif t_name in tainted:
-                            tainted.discard(t_name)
-
-            elif isinstance(stmt, ast.AnnAssign):
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                t_names = _extract_target_names(stmt.target)
-                for t_name in t_names:
-                    if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                        add_finding("AI-PRM-003", lineno)
-                    if rhs_tainted:
-                        tainted.add(t_name)
-
-            elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
-                t_name = stmt.target.id
-                rhs_tainted = _expr_uses_taint(stmt.value, tainted)
-                if t_name.lower() in PROMPT_SINKS and rhs_tainted:
-                    add_finding("AI-PRM-003", lineno)
-                if rhs_tainted or t_name in tainted:
-                    tainted.add(t_name)
-
-            for sub_node in ast.walk(stmt):
-                if isinstance(sub_node, ast.Call):
-                    callee = ""
-                    if isinstance(sub_node.func, ast.Name):
-                        callee = sub_node.func.id
-                    elif isinstance(sub_node.func, ast.Attribute):
-                        callee = sub_node.func.attr
-                    if callee in AGENT_TOOL_SINKS:
-                        add_finding("AI-AGT-002", getattr(sub_node, "lineno", lineno))
-
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn_taint = set(tainted)
-                for arg in stmt.args.args + stmt.args.kwonlyargs:
-                    if arg.arg.lower() in TAINT_SOURCE_NAMES:
-                        fn_taint.add(arg.arg)
-                analyze_body(stmt.body, fn_taint)
-            elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
-                analyze_body(stmt.body, set(tainted))
-                if getattr(stmt, "orelse", None):
-                    analyze_body(stmt.orelse, set(tainted))
-            elif isinstance(stmt, ast.With):
-                analyze_body(stmt.body, set(tainted))
-            elif isinstance(stmt, ast.Try):
-                analyze_body(stmt.body, set(tainted))
-                for handler in stmt.handlers:
-                    analyze_body(handler.body, set(tainted))
-                if stmt.orelse:
-                    analyze_body(stmt.orelse, set(tainted))
-                if stmt.finalbody:
-                    analyze_body(stmt.finalbody, set(tainted))
-
-    analyze_body(tree.body, set())
-    return ast_findings
+def _semantic_finding(rule, rel_path, lineno):
+    return {
+        "rule_id": rule["id"],
+        "rule_name": rule["name"],
+        "severity": rule["severity"],
+        "sarif_level": SEVERITY_TO_SARIF_LEVEL[rule["severity"]],
+        "cvss_score": rule["cvss_score"],
+        "framework": rule["framework"],
+        "message": rule["short_description"],
+        "file": rel_path,
+        "line": lineno,
+        "snippet": "[redacted]",
+    }
 
 
 def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -419,7 +311,14 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
     for line_num, line in enumerate(lines, start=1):
 
         for rule in active_rules:
+            if file_path.suffix.lower() == ".py" and rule["id"] == "AI-PRM-003":
+                continue
+            if file_path.suffix.lower() in {".yaml", ".yml", ".json"} and rule["id"] == "AI-MCP-005":
+                continue
             for pattern in rule["patterns"]:
+                if (file_path.suffix.lower() == ".py" and rule["id"] == "AI-MCP-005"
+                        and "npx|uvx" in pattern.pattern):
+                    continue
                 if pattern.search(line):
                     key = (rule["id"], rel_path, line_num)
                     if key not in seen:
@@ -438,13 +337,17 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
                         })
                     break
 
+    rules_by_id = {r["id"]: r for r in active_rules}
+    semantic = []
     if file_path.suffix.lower() == ".py":
-        rules_by_id = {r["id"]: r for r in active_rules}
-        for ast_item in _scan_python_ast(content, rel_path, lines, rules_by_id):
-            key = (ast_item["rule_id"], ast_item["file"], ast_item["line"])
-            if key not in seen:
-                seen.add(key)
-                findings.append(ast_item)
+        semantic = python_findings(content, rel_path)
+    elif file_path.suffix.lower() in {".json", ".yaml", ".yml"}:
+        semantic = [(rule_id, 1) for rule_id in manifest_findings(content, file_path.suffix.lower())]
+    for rule_id, line in semantic:
+        key = (rule_id, rel_path, line)
+        if rule_id in rules_by_id and key not in seen:
+            seen.add(key)
+            findings.append(_semantic_finding(rules_by_id[rule_id], rel_path, line))
 
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule_id"]))
     return findings
@@ -476,9 +379,17 @@ def build_ai_bom(
             models_found.add(m.lower())
 
         for ep in MCP_ENDPOINT_REGEX.findall(text):
-            low = ep.lower()
-            if any(k in low for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
-                endpoints_found.add(ep.rstrip("\",');"))
+            try:
+                parsed = urlsplit(ep)
+                host = parsed.hostname
+                if not host or parsed.username is not None or parsed.password is not None:
+                    continue
+                port = parsed.port
+            except ValueError:
+                continue
+            if any(k in ep.lower() for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
+                authority = f"[{host}]" if ":" in host else host
+                endpoints_found.add(f"{parsed.scheme}://{authority}" + (f":{port}" if port else ""))
 
     by_severity: Dict[str, int] = {}
     for f in findings:
@@ -542,6 +453,11 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
                     }
                 }
             ],
+            "partialFingerprints": {
+                "agenticSecGate/v1": hashlib.sha256(
+                    f"{f['rule_id']}:{f['file']}:{f['line']}".encode("utf-8")
+                ).hexdigest(),
+            },
             "properties": {
                 "severity": f["severity"],
                 "cvss_score": f["cvss_score"],

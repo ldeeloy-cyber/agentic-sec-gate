@@ -5,6 +5,8 @@ fail_on:
 ignore_paths:
   - scanner.py
   - gate_core.py
+  - detection.py
+  - benchmarks/
   - examples/
   - tests/
 
@@ -27,3 +29,6 @@ rules:
   AI-MCP-004:
     enabled: true
     severity: MEDIUM
+  AI-OUT-007:
+    enabled: true
+    severity: HIGH
