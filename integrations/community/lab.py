@@ -18,7 +18,7 @@ import time
 from urllib.request import Request, build_opener, HTTPSHandler, ProxyHandler
 from urllib.error import HTTPError, URLError
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from gate_core import GateError
 from governance import assess, cyclone_inventory, read_json
@@ -99,6 +99,7 @@ def run(bao, opa, cdx):
             administrator=init["root_token"]
             api("sys/unseal","PUT",{"key":init["keys_base64"][0]})
             del init
+            api("sys/policies/acl/agentic-read","PUT",{"policy":'path "identity/entity/id/placeholder" { capabilities = ["read"] }'},administrator)
             first=api("identity/entity","POST",{"name":"agentic-lab","policies":["agentic-read"]},administrator)["data"]["id"]
             second=api("identity/entity","POST",{"name":"other-lab"},administrator)["data"]["id"]
             api("sys/policies/acl/agentic-read","PUT",
@@ -173,5 +174,5 @@ if __name__=="__main__":
         print(json.dumps(run(args.bao,args.opa,args.cdx),indent=2))
     except Exception as exc:
         # No API response bodies, credentials or subprocess output in public logs.
-        print("Community acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__),file=sys.stderr)
+        print("Community acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__ + (f" HTTP {exc.code}" if isinstance(exc,HTTPError) else "")),file=sys.stderr)
         raise SystemExit(1)
