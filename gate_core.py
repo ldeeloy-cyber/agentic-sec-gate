@@ -90,8 +90,13 @@ def safe_path(path, root):
     try:
         resolved = path.resolve(strict=True)
         resolved.relative_to(root)
-        if path.is_symlink():
-            raise GateError("Symbolic links are not scanned")
+        lexical = Path(os.path.abspath(path))
+        relative = lexical.relative_to(root)
+        cursor = root
+        for part in relative.parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise GateError("Symbolic links are not scanned")
     except (OSError, RuntimeError, ValueError) as exc:
         raise GateError("Invalid or out-of-repository scan path") from exc
     return resolved

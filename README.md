@@ -18,7 +18,7 @@ Exit codes: 0 = completed (audit or passed), 1 = blocked, 2 = incomplete/error. 
 
 ## Security boundaries
 
-The repository policy intentionally excludes scanner implementation, tests and vulnerable fixtures. The explicit fixture demo overrides configured exclusions. Protect policy, scanner and workflow changes with required independent review and required status checks before relying on the gate. Pull request code executes with read-only repository permissions; SARIF publishing is a separate job on main. Third-party Actions tags must be pinned and verified before production deployment.
+The repository policy intentionally excludes scanner implementation, tests and vulnerable fixtures. The clean local sample in demo/ remains eligible for default scans; CLI contract tests verify both clean and intentionally vulnerable samples. The explicit fixture demo overrides configured exclusions. Protect policy, scanner and workflow changes with required independent review and required status checks before relying on the gate. Pull request code executes with read-only repository permissions; SARIF publishing is a separate job on main. Third-party Actions tags must be pinned and verified before production deployment.
 
 ## Rules
 

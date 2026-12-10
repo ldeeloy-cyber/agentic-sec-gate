@@ -197,9 +197,9 @@ def build_active_rules(rule_overrides: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def is_ignored_path(rel_posix_path: str, ignore_paths: List[str]) -> bool:
-    normalized = rel_posix_path.lstrip("./").rstrip("/")
+    normalized = rel_posix_path.removeprefix("./").rstrip("/")
     for raw_ign in ignore_paths:
-        ign = str(raw_ign).replace("\\", "/").lstrip("./").rstrip("/")
+        ign = str(raw_ign).replace("\\", "/").removeprefix("./").rstrip("/")
         if not ign:
             continue
         if normalized == ign or normalized.startswith(ign + "/"):
@@ -600,15 +600,17 @@ def _main() -> int:
     args = parser.parse_args()
 
     repo_root = Path.cwd().resolve()
-    target = (repo_root / args.path).resolve() if not os.path.isabs(args.path) else Path(args.path).resolve()
+    target = repo_root / args.path if not os.path.isabs(args.path) else Path(args.path)
     if not target.exists():
         print(f"[agentic-sec-gate] Error: target path '{args.path}' does not exist.", file=sys.stderr)
         return 2
 
-    cfg_path = (repo_root / args.config).resolve() if not os.path.isabs(args.config) else Path(args.config).resolve()
+    cfg_path = repo_root / args.config if not os.path.isabs(args.config) else Path(args.config)
+    if cfg_path.exists():
+        safe_path(cfg_path, repo_root)
     config = load_config(cfg_path)
     active_rules = build_active_rules(config.get("rules") or {})
-    safe_path(target, repo_root)
+    target = safe_path(target, repo_root)
     ignore_paths = [] if args.include_ignored else (config.get("ignore_paths") or [])
 
     if args.diff_only and target != repo_root:
