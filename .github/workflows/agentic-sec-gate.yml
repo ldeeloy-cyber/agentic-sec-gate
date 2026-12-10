@@ -62,8 +62,29 @@ jobs:
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           python -m pip install -r requirements.txt
           python trusted_scan.py --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --policy .agentic-sec.yml --exceptions admin/exceptions.json
+  runtime-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Real UID boundary integration (isolated hosted runner)
+        run: |
+          sudo "$(command -v python)" tests/runtime_os_integration.py > runtime-os-report.json
+          cat runtime-os-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-os-evidence
+          path: runtime-os-report.json
+          if-no-files-found: error
   package:
-    needs: tests
+    needs: [tests, runtime-boundary]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

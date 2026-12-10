@@ -16,3 +16,20 @@ References: https://docs.github.com/en/rest/repos/rules and https://docs.github.
 The template assumes a solo maintainer initially; it deliberately requires zero approvals to avoid owner lockout. Upgrade to one independent approval once another maintainer exists. License selection remains an owner decision; public visibility alone does not grant an open-source license.
 
 Exceptions require an exact rule, relative path, line, SHA-256 of the entire approved file, ticket, approving identity, rationale and expiry. The trusted policy source must be independently protected; metadata fields are not cryptographic reviewer attestations. Changing the file invalidates the exception.
+
+## RC3 owner follow-up (2026-12-10)
+
+Live main rule 29190039 is active and main is protected. Required checks tests (3.11), (3.12), (3.13), package and security-gate have GitHub Actions integration ID 15368; tests (3.10) currently lacks the source restriction. No bypass actors, required PR and conversation resolution, strict up-to-date checks, no independent approval yet. PR #9 was merged. Do not disable protection.
+
+The Actions screenshot showed Disable actions. Select restricted actions and allow exactly the pinned references used in the workflow (listed below), save, then verify runs for PR #18. Require full-length commit SHA after inspecting all active workflows. Change fork approval to all external contributors; keep read-only default permissions and do not let Actions approve PRs. In Rulesets edit the existing rule, not a duplicate. Bind tests (3.10) to GitHub Actions, add runtime-boundary after its first green run, and trusted-blob-scan after a real PR run. After the new trusted-policy-base workflow is merged, verify its base-policy check on a new safe PR and an isolated inert negative fixture before making it required. Its use of pull_request_target is constrained to base code, no candidate execution, no write token or secrets; never broaden it. For corporate enforcement prefer independently managed required workflows or external checks; same-repo names alone do not guarantee independent authority.
+
+Allowed Actions references:
+
+- actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+- actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+- actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+- actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+- github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+- actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+
+Owner authorized Apache-2.0; LICENSE is included in RC3. Verify Advanced Security settings in the actual page and invite a named independent reviewer before requiring approvals. Keep release candidate draft until actual runtime-boundary, tests, package, security-gate and trusted scan succeed. No bypass to force green CI.

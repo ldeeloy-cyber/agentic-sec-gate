@@ -12,3 +12,11 @@
 Final release gate: three review passes (functional, adversarial/security, architecture/operations), evidence on the exact head commit, independent review and administrative protection. This is a release candidate, not full production completion. No fabricated claims or metrics.
 
 RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categories (see LLM_ASSURANCE.md). This does not eliminate the remaining production tasks in the table.
+
+## RC3 priority tracking
+
+- Main protection: active, verified via GitHub; source binding and independent review still incomplete.
+- Apache-2.0: owner authorized, license in candidate.
+- Independent local runtime: implementation plus real-UID CI test; validation pending until CI runs. Target systemd sandbox verification remains owner deployment gate.
+- Trusted policy: base-only workflow added, must run from main before required enforcement.
+- Remaining full production scope: external backend adapters, workload federation, egress policy, distributed state and audit, independent live adversarial benchmark, JS/TS semantics and full AI/ML-BOM remain open. No production sign-off without evidence.
