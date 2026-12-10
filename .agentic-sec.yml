@@ -5,6 +5,8 @@ fail_on:
 ignore_paths:
   - scanner.py
   - gate_core.py
+  - detection.py
+  - benchmarks/
   - examples/
   - tests/
 

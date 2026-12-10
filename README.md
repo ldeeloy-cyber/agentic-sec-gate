@@ -1,4 +1,4 @@
-# Agentic Sec Gate — v2.1 candidate
+# Agentic Sec Gate — v2.2 candidate
 
 AI-specific CI/CD security gate for agents, LLM applications and MCP configurations. Static heuristics and Python AST analysis provide early warning, not proof of runtime security.
 
@@ -22,7 +22,7 @@ The repository policy intentionally excludes scanner implementation, tests and v
 
 ## Rules
 
-AI-NHI-001 hardcoded provider credentials; AI-AGT-002 excessive agency; AI-PRM-003 prompt interpolation/taint; AI-MCP-004 plaintext endpoints; AI-MCP-005 unpinned commands/wildcard binding; AI-RAG-006 insecure vector stores. Heuristics have false positives and negatives. Python AST is intraprocedural and does not prove authorization. AI-BOM is a heuristic inventory, not a complete supply-chain attestation.
+AI-NHI-001 hardcoded provider credentials; AI-AGT-002 excessive agency; AI-PRM-003 prompt interpolation/taint; AI-MCP-004 plaintext endpoints; AI-MCP-005 unpinned commands/wildcard binding; AI-RAG-006 insecure vector stores. Heuristics have false positives and negatives. Python AST handles branch joins, named sources, keyword and dictionary sinks, and bounded direct-return summaries. JSON/YAML MCP checks parse nested manifests without executing tools. Manifest findings are file-level (line 1). SARIF fingerprints are stable for the same rule, path and line, not across line movement. These are heuristics, not full interprocedural analysis. AI-BOM is a heuristic inventory, not a complete supply-chain attestation.
 
 ## Roadmap
 
