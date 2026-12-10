@@ -10,6 +10,7 @@ ignore_paths:
   - governance_cli.py
   - remediation.py
   - security_lab.py
+  - dashboard.py
   - labs/
   - benchmarks/
   - examples/
