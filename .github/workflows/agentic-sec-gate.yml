@@ -37,8 +37,7 @@ jobs:
       - run: python runtime_lab.py
       - run: python governance_cli.py --inventory labs/inventory.json --registry labs/registry.json --bom governance-bom.json
   trusted-blob-scan:
-    # Initial bootstrap from v2.0 main cannot run a trusted v3 scanner.
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.sha != '64688dbdb261fc1bcb278b12ff004cdfccd6cda9'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -63,11 +62,46 @@ jobs:
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           python -m pip install -r requirements.txt
           python trusted_scan.py --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --policy .agentic-sec.yml --exceptions admin/exceptions.json
+  runtime-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Real UID boundary integration (isolated hosted runner)
+        run: |
+          sudo "$(command -v python)" tests/runtime_os_integration.py > runtime-os-report.json
+          cat runtime-os-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-os-evidence
+          path: runtime-os-report.json
+          if-no-files-found: error
   package:
-    needs: tests
+    needs: [tests, runtime-boundary, trusted-blob-scan]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Enforce upstream test results
+        env:
+          TESTS_RESULT: ${{ needs.tests.result }}
+          RUNTIME_RESULT: ${{ needs.runtime-boundary.result }}
+          TRUSTED_RESULT: ${{ needs.trusted-blob-scan.result }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -eu
+          test "$TESTS_RESULT" = success
+          test "$RUNTIME_RESULT" = success
+          if [ "$EVENT_NAME" = pull_request ]; then
+            test "$TRUSTED_RESULT" = success
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -77,7 +111,7 @@ jobs:
       - run: python -m pip install setuptools==80.9.0 wheel==0.45.1 coverage==7.6.12 -r requirements.txt
       - name: Measure branch coverage
         run: |
-          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls -m unittest discover -s tests -v
+          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client -m unittest discover -s tests -v
           python -m coverage report -m
           python -m coverage json -o coverage-report.json
       - run: python -m pip wheel --no-build-isolation --no-deps --wheel-dir dist .
@@ -90,6 +124,8 @@ jobs:
           "$RUNNER_TEMP/agentic-package/bin/agentic-governance" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-dashboard" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-trusted-scan" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-service" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-client" --help
       - run: sha256sum dist/*.whl > dist/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -100,6 +136,7 @@ jobs:
           if-no-files-found: error
   security-gate:
     needs: [tests, package]
+    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -146,7 +183,7 @@ jobs:
             framework-report.json
           if-no-files-found: warn
   publish-sarif:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.security-gate.result == 'success' }}
     needs: security-gate
     permissions:
       contents: read
@@ -160,7 +197,7 @@ jobs:
         with:
           sarif_file: ai-sec-results.sarif
   attest-package:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tests.result == 'success' && needs.package.result == 'success' && needs.security-gate.result == 'success' }}
     needs: [tests, package, security-gate]
     permissions:
       contents: read

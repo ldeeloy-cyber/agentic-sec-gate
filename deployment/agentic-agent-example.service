@@ -1,0 +1,36 @@
+[Unit]
+Description=Agentic isolated synthetic agent example
+Requires=agentic-runtime.service
+After=agentic-runtime.service
+
+[Service]
+Type=oneshot
+User=agentic-agent
+Group=agentic-clients
+ExecStart=/opt/agentic-gate/venv/bin/python -c "import pwd; from runtime_service import call; print(call('/run/agentic-gate/gateway.sock', {'op':'invoke','tool':'balance','args':{'account':'alpha'}}, expected_uid=pwd.getpwnam('agentic-gateway').pw_uid))"
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/agentic-gate:/run/agentic-gate
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+InaccessiblePaths=/etc/agentic-gate /var/lib/agentic-gate
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+TasksMax=16
+MemoryMax=128M
+CPUQuota=50%
+LimitNOFILE=64

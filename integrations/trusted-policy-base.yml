@@ -1,0 +1,31 @@
+# Reference only: configure as an independently managed organization-required workflow.
+# Do not copy into a candidate-controlled workflow and claim independent enforcement.
+name: trusted-policy-base
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  base-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Scan untrusted candidate blobs without checkout or execution
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python -m pip install -r requirements.txt
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          python trusted_scan.py --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --policy .agentic-sec.yml --exceptions admin/exceptions.json
