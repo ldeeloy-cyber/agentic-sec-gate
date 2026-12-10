@@ -21,3 +21,6 @@ governance-report.json
 runtime-report.json
 lab-report.json
 dashboard.html
+benchmark-report.json
+framework-report.json
+coverage-report.json

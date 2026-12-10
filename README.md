@@ -1,33 +1,91 @@
-# Agentic Sec Gate — v2.2 candidate
+# Agentic Sec Gate | AI Security & Agent Governance
 
-AI-specific CI/CD security gate for agents, LLM applications and MCP configurations. Static heuristics and Python AST analysis provide early warning, not proof of runtime security.
+**v3.0.0rc1 — validated reference implementation, not production certification**
 
-## Quick start
+Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
-Python 3.10+ and Git are required for incremental scanning.
+Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through deterministic static analysis, identity governance and a local runtime authorization reference implementation. The core requires no LLM API, cloud account or real credentials.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Source code and PR] --> B[AI-SAST / trusted blob scanner]
+    B --> C[SARIF / AI-BOM / security gate]
+    D[Agent inventory and trusted MCP registry] --> E[NHI governance]
+    E --> F[Risk report / CycloneDX inventory]
+    C --> G[Security Command Center]
+    F --> G
+    H[Synthetic agent] --> I[Runtime Guard]
+    I --> J{Policy decision}
+    J -->|Allow| K[Trusted local tool]
+    J -->|Review| L[Separate approver]
+    J -->|Deny| M[Audit event]
+    L --> I
+    K --> M
+```
+
+## Quick start (Python 3.10–3.13)
 
 ```bash
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-python scanner.py --path examples --include-ignored --mode audit --sarif ai-sec-results.sarif --ai-bom ai-bom.json
-python scanner.py --path . --mode enforce --fail-on CRITICAL,HIGH
-python scanner.py --diff-only --base-ref BASE_SHA --head-ref HEAD_SHA --mode enforce
+python -m benchmarks.smoke
+python -m benchmarks.framework_matrix
+python security_lab.py
+python runtime_lab.py
 ```
 
-Exit codes: 0 = completed (audit or passed), 1 = blocked, 2 = incomplete/error. Audit mode does not block on findings. Incremental mode requires the checked-out head and clean tracked files. Inline nosec suppressions no longer bypass rules.
+### DevSecOps demonstration
 
-## Security boundaries
+```bash
+python scanner.py --path examples --include-ignored --mode audit --sarif ai-sec-results.sarif --ai-bom ai-bom.json
+python scanner.py --path examples --include-ignored --mode enforce
+```
 
-The repository policy intentionally excludes scanner implementation, tests and vulnerable fixtures. The clean local sample in demo/ remains eligible for default scans; CLI contract tests verify both clean and intentionally vulnerable samples. The explicit fixture demo overrides configured exclusions. Protect policy, scanner and workflow changes with required independent review and required status checks before relying on the gate. Pull request code executes with read-only repository permissions; SARIF publishing is a separate job on main. Third-party Actions tags must be pinned and verified before production deployment.
+The second command intentionally exits 1 on the vulnerable fixtures. Exit codes: 0 = completed, 1 = blocked, 2 = incomplete/error. An audit does not block on findings; incomplete scans still fail.
 
-## Rules
+### Governance and Command Center
 
-AI-NHI-001 hardcoded provider credentials; AI-AGT-002 excessive agency; AI-PRM-003 prompt interpolation/taint; AI-MCP-004 plaintext endpoints; AI-MCP-005 unpinned commands/wildcard binding; AI-RAG-006 insecure vector stores; AI-OUT-007 potential flow of untrusted output into execution sinks. Numeric severity scores are provisional rule defaults, not per-finding CVSS calculations. Heuristics have false positives and negatives. Python AST handles branch joins, named sources, keyword and dictionary sinks, and bounded direct-return summaries. JSON/YAML MCP checks parse nested manifests without executing tools. Manifest findings are file-level (line 1). SARIF fingerprints are stable for the same rule, path and line, not across line movement. These are heuristics, not full interprocedural analysis. AI-BOM is a heuristic inventory, not a complete supply-chain attestation.
+```bash
+python governance_cli.py --inventory labs/inventory.json --registry labs/registry.json --bom governance-bom.json > governance-report.json
+python dashboard.py --sarif ai-sec-results.sarif --governance governance-report.json --output dashboard.html
+```
 
-## Roadmap
+Open dashboard.html locally. The displayed counts come from actual supplied reports. Download the report bundle and installable wheel from a successful GitHub Actions run.
 
-See [engineering roadmap](docs/ROADMAP.md). Candidate changes require green CI before release. No runtime, NHI provider or red-team integration is claimed yet.
+## Modules
 
-Author: Leandro Donizete Eloy — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
+| Module | Evidence / scope |
+| --- | --- |
+| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration, basic text heuristics |
+| Framework matrix | Six framework-shaped static fixture patterns; no installed SDK execution |
+| NHI Guardian | Manifest-based identity ownership, expiry, privilege/scope validation, risk scoring and graph |
+| MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
+| Provider adapters | Read-only Vault entity and Conjur host metadata clients with mocked contracts; no live verification |
+| AI-BOM | Heuristic scanner inventory and CycloneDX 1.6 component/dependency subset |
+| Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
+| Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
+| Runtime Guard | In-process authorization, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
+| Trusted Git scan | Base-policy scan of Git blobs; exact content-bound expiring exceptions; independent workflow protection still required |
 
-Structured configuration rejects duplicate keys; MCP runner detection includes constant Python command lists. RAG checks flag explicit unsafe transport/authentication settings, not absence of authentication in every deployment. Inventory exports endpoint origins only (no URL paths, queries, or userinfo). Analysis complexity budgets fail closed. The curated smoke corpus is intentionally small and is not an independent benchmark.
+## Validation
+
+Run the full test suite and both corpora on the exact commit under review. CI tests Python 3.10–3.13, builds and installs a wheel, measures branch coverage and publishes report artifacts. Generated framework fixtures are correlated and are not a benchmark of general detection accuracy. See [validation and residual risks](docs/VALIDATION.md).
+
+## Documentation
+
+- [Architecture, threat model and OWASP mapping](docs/THREAT_MODEL.md)
+- [Governance and provider adapters](docs/GOVERNANCE.md)
+- [Security automation](docs/AUTOMATION.md)
+- [Command Center](docs/DASHBOARD.md)
+- [Runtime Guard](docs/RUNTIME.md)
+- [Administration and release gates](docs/ADMINISTRATION.md)
+- [Roadmap and acceptance status](docs/ROADMAP.md)
+- [Interview demo and reproducibility](docs/DEMO.md)
+
+## Important boundaries
+
+No live LLM, real banking transaction, vault connection, production identity federation or distributed isolation is proven. The gateway is an in-process reference implementation, not a non-bypassable network security boundary. GitHub ruleset settings must be applied and verified by an authorized administrator. No claim of OWASP certification, complete protection or production readiness is made. Public source visibility does not itself grant a license; licensing is pending owner selection.
+
+Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).

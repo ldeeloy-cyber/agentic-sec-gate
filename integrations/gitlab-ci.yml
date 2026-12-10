@@ -1,0 +1,17 @@
+# Reference GitLab CI template. Copy into .gitlab-ci.yml after review.
+image: python:3.11-slim
+stages: [test, security]
+tests:
+  stage: test
+  script:
+    - pip install -r requirements.txt
+    - python -m unittest discover -s tests -v
+    - python -m benchmarks.framework_matrix
+security:
+  stage: security
+  script:
+    - pip install -r requirements.txt
+    - python scanner.py --mode enforce --sarif results.sarif --ai-bom ai-bom.json
+  artifacts:
+    when: always
+    paths: [results.sarif, ai-bom.json]

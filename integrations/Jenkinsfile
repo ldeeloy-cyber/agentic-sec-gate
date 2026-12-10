@@ -1,0 +1,19 @@
+// Reference Jenkins pipeline; use a trusted isolated agent with Python 3.11.
+pipeline {
+  agent any
+  stages {
+    stage('Tests') {
+      steps {
+        sh 'python3 -m pip install -r requirements.txt'
+        sh 'python3 -m unittest discover -s tests -v'
+        sh 'python3 -m benchmarks.framework_matrix'
+      }
+    }
+    stage('AI security gate') {
+      steps {
+        sh 'python3 scanner.py --mode enforce --sarif results.sarif --ai-bom ai-bom.json'
+      }
+    }
+  }
+  post { always { archiveArtifacts artifacts: 'results.sarif,ai-bom.json', allowEmptyArchive: true } }
+}
