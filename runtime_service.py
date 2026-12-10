@@ -137,6 +137,7 @@ class Journal:
                 for line in handle:
                     require(len(line)<=2048 and line.endswith(b"\n"),"Incomplete journal")
                     row=json.loads(line,object_pairs_hook=unique_object)
+                    require(type(row) is dict and type(row.get("id")) is str and bool(row["id"]),"Invalid journal row")
                     if row.get("event")=="INTENT":
                         require(pending is None,"Unresolved journal intent")
                         pending=row["id"]
@@ -156,6 +157,9 @@ class Journal:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+    def ensure_operation_capacity(self):
+        require(os.fstat(self.fd).st_size+4096<=self.limit,"Audit capacity exhausted")
 
     def append(self, event):
         row = {"timestamp":datetime.now(timezone.utc).isoformat(), **event}
@@ -233,6 +237,7 @@ class Boundary:
                 return {"status":"DENY","reason":"request_policy"}
             correlation=secrets.token_hex(16)
             try:
+                self.journal.ensure_operation_capacity()
                 self.journal.append({"event":"INTENT","id":correlation,"principal":name,"operation":op})
                 if op=="invoke":
                     result=self.gateway.invoke(token,request["tool"],request["args"],request.get("approval_id"))
@@ -276,30 +281,52 @@ class Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
     request_queue_size=16
     def __init__(self,path,boundary):
         self.boundary=boundary
-        self.slots=threading.BoundedSemaphore(8)
+        self.pools={role:threading.BoundedSemaphore(n) for role,n in
+                    (("agent",5),("approver",2),("operator",1),("unknown",1))}
+        self.per_uid={uid:threading.BoundedSemaphore(2) for uid in boundary.peers}
         super().__init__(str(path),Handler)
 
     def process_request(self,request,address):
-        if not self.slots.acquire(blocking=False):
+        try:
+            uid=peer_uid(request)
+        except (GateError,OSError):
+            self.shutdown_request(request)
+            return
+        peer=self.boundary.peers.get(uid)
+        role=peer[1] if peer else "unknown"
+        pool=self.pools[role]
+        per_uid=self.per_uid.get(uid)
+        if not pool.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        if per_uid is not None and not per_uid.acquire(blocking=False):
+            pool.release()
             self.shutdown_request(request)
             return
         try:
-            super().process_request(request,address)
+            super().process_request(request,(address,uid,role))
         except BaseException:
-            self.slots.release()
+            if per_uid is not None:
+                per_uid.release()
+            pool.release()
             raise
 
     def process_request_thread(self,request,address):
+        _,uid,role=address
         try:
             super().process_request_thread(request,address)
         finally:
-            self.slots.release()
+            if uid in self.per_uid:
+                self.per_uid[uid].release()
+            self.pools[role].release()
 
 
-def call(path, request):
+def call(path, request, *, expected_uid):
+    require(type(expected_uid) is int and 0 <= expected_uid < 2**31, "Expected service UID required")
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
         client.settimeout(TIMEOUT)
         client.connect(str(path))
+        require(peer_uid(client)==expected_uid,"Unexpected service identity")
         send(client,request,MAX_REQUEST)
         return receive(client,MAX_RESPONSE)
 

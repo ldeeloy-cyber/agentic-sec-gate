@@ -7,13 +7,16 @@ After=agentic-runtime.service
 Type=oneshot
 User=agentic-agent
 Group=agentic-clients
-ExecStart=/opt/agentic-gate/venv/bin/python -c "from runtime_service import call; print(call('/run/agentic-gate/gateway.sock', {'op':'invoke','tool':'balance','args':{'account':'alpha'}}))"
+ExecStart=/opt/agentic-gate/venv/bin/python -c "import pwd; from runtime_service import call; print(call('/run/agentic-gate/gateway.sock', {'op':'invoke','tool':'balance','args':{'account':'alpha'}}, expected_uid=pwd.getpwnam('agentic-gateway').pw_uid))"
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+PrivateNetwork=yes
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/agentic-gate:/run/agentic-gate
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

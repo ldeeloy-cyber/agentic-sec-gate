@@ -79,7 +79,7 @@ def main():
             sock.unlink(missing_ok=True)  # trusted test supervisor only
 
         def request(uid,payload):
-            p=subprocess.run([PYTHON,str(root/"runtime_client.py"),"--socket",str(sock)],
+            p=subprocess.run([PYTHON,str(root/"runtime_client.py"),"--socket",str(sock),"--server-uid",str(gateway)],
                 input=json.dumps(payload),text=True,capture_output=True,cwd=root,user=uid,group=gid,
                 extra_groups=[],timeout=8,env={"PATH":"/usr/bin:/bin","PYTHONNOUSERSITE":"1"})
             if p.returncode not in (0,1):

@@ -119,7 +119,33 @@ class BoundaryTests(unittest.TestCase):
             thread=threading.Thread(target=server.serve_forever,daemon=True)
             thread.start()
             try:
-                self.assertEqual(call(path,{"op":"invoke","tool":"balance","args":{"account":"alpha"}})["status"],"DENY")
+                self.assertEqual(call(path,{"op":"invoke","tool":"balance","args":{"account":"alpha"}},expected_uid=os.getuid())["status"],"DENY")
             finally:
                 server.shutdown()
                 thread.join(5)
+
+    def test_capacity_reserved_before_intent(self):
+        self.j.limit=4095
+        self.assertEqual(self.invoke()["status"],"ERROR")
+        self.assertEqual((self.root/"audit.jsonl").stat().st_size,0)
+
+    @unittest.skipUnless(hasattr(socket,"SO_PEERCRED"),"Linux peer credentials")
+    def test_client_rejects_wrong_server_identity(self):
+        path=self.root/"gate.sock"
+        with Server(path,self.b) as server:
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                with self.assertRaises(GateError):
+                    call(path,{"op":"pending"},expected_uid=os.getuid()+1)
+            finally:
+                server.shutdown()
+                thread.join(5)
+
+    def test_malformed_journal_refuses_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            j=Journal(tmp)
+            os.write(j.fd,b'null\n')
+            j.close()
+            with self.assertRaises(GateError):
+                Journal(tmp)
