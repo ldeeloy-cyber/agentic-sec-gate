@@ -7,7 +7,7 @@ name = "agentic-sec-gate"
 version = "3.0.0rc3"
 description = "AI security gate and local agent governance reference platform"
 requires-python = ">=3.10"
-dependencies = ["PyYAML==6.0.2"]
+dependencies = ["PyYAML==6.0.4"]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
