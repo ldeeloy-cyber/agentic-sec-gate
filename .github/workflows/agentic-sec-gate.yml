@@ -78,7 +78,7 @@ jobs:
         run: |
           sudo "$(command -v python)" tests/runtime_os_integration.py > runtime-os-report.json
           cat runtime-os-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-os-evidence
           path: runtime-os-report.json
@@ -127,7 +127,7 @@ jobs:
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-service" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-client" --help
       - run: sha256sum dist/*.whl > dist/SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agentic-sec-gate-wheel
           path: |
@@ -167,7 +167,7 @@ jobs:
           python security_lab.py > lab-report.json
           python -m benchmarks.smoke > benchmark-report.json
           python -m benchmarks.framework_matrix > framework-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: agentic-sec-gate-reports
