@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc3 — validated reference implementation, not production certification**
+**v3.0.0rc4 — validated reference implementation, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -97,3 +97,7 @@ Author: **Leandro Donizete Eloy** — Information Security Architect | AI Securi
 ## Enterprise runtime boundary (RC3)
 
 A dedicated Linux Unix-domain socket service maps kernel peer UIDs to an administrator-owned policy, exposes only synthetic allowlisted tools, and persists intent/result records and the operator stop latch. Systemd sandbox examples and setup instructions: [enterprise deployment](docs/ENTERPRISE_RUNTIME.md). No external tool credentials, cloud network, or real financial transactions are involved. Apache-2.0.
+
+## Community acceptance (RC4)
+
+See [Community lab](docs/COMMUNITY_INTEGRATIONS.md): live disposable OpenBao with TLS, OPA policy evaluation and CycloneDX 1.6 schema validation. CI package gate requires the community job. No real secrets or production endpoints are needed. Validation status must be checked on the exact CI run.

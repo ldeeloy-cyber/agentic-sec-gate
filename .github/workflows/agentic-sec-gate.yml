@@ -83,8 +83,31 @@ jobs:
           name: runtime-os-evidence
           path: runtime-os-report.json
           if-no-files-found: error
+  community-integrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Fetch checksum-pinned community tools
+        run: bash integrations/community/install.sh "$RUNNER_TEMP/community"
+      - name: Live community acceptance
+        run: |
+          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > community-report.json
+          cat community-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: community-integration-evidence
+          path: community-report.json
+          if-no-files-found: error
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -95,10 +118,12 @@ jobs:
           RUNTIME_RESULT: ${{ needs.runtime-boundary.result }}
           TRUSTED_RESULT: ${{ needs.trusted-blob-scan.result }}
           EVENT_NAME: ${{ github.event_name }}
+          COMMUNITY_RESULT: ${{ needs.community-integrations.result }}
         run: |
           set -eu
           test "$TESTS_RESULT" = success
           test "$RUNTIME_RESULT" = success
+          test "$COMMUNITY_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi

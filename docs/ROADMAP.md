@@ -22,3 +22,7 @@ RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categorie
 - Remaining full production scope: external backend adapters, workload federation, egress policy, distributed state and audit, independent live adversarial benchmark, JS/TS semantics and full AI/ML-BOM remain open. No production sign-off without evidence.
 
 RC3 follow-up: run 48580553563 failed at startup with zero jobs. RC3 CI, package, coverage and sandbox acceptance remain open. Package gate now requires successful trusted base scan on PRs in addition to tests and runtime boundary. Main remains unchanged.
+
+## RC4 community acceptance
+
+RC3 merged at cd57dda; all eight required checks bound, main workflow 48668392833 succeeded including SARIF and package attestation. RC4 adds a real local OpenBao API acceptance with short-lived scoped credential and revocation; external OPA evaluation of combined governance and observed identity metadata; official CycloneDX CLI schema validation. These are separate lab integrations, not production runtime federation or full AI/ML inventory. Remaining: real Conjur contract, independent workflow authority/reviewer, systemd target acceptance, distributed enforcement and HA, external audit/SIEM, real LLM adversarial evaluation, JS/TS semantics and model/dataset provenance. See COMMUNITY_INTEGRATIONS.md.
