@@ -26,3 +26,5 @@ RC3 follow-up: run 48580553563 failed at startup with zero jobs. RC3 CI, package
 ## RC4 community acceptance
 
 RC3 merged at cd57dda; all eight required checks bound, main workflow 48668392833 succeeded including SARIF and package attestation. RC4 adds a real local OpenBao API acceptance with short-lived scoped credential and revocation; external OPA evaluation of combined governance and observed identity metadata; official CycloneDX CLI schema validation. These are separate lab integrations, not production runtime federation or full AI/ML inventory. Remaining: real Conjur contract, independent workflow authority/reviewer, systemd target acceptance, distributed enforcement and HA, external audit/SIEM, real LLM adversarial evaluation, JS/TS semantics and model/dataset provenance. See COMMUNITY_INTEGRATIONS.md.
+
+RC4 also adds a bounded stopped-journal exporter via OTLP HTTPS/mTLS and a real OpenTelemetry Collector acceptance with local file sink. Production SIEM retention/correlation, immutable storage, and resilient delivery remain open.

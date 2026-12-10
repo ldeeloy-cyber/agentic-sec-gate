@@ -101,10 +101,16 @@ jobs:
         run: |
           python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > community-report.json
           cat community-report.json
+      - name: Live mTLS audit collector acceptance
+        run: |
+          python integrations/community/otel_lab.py --collector "$RUNNER_TEMP/community/collector" > otel-report.json
+          cat otel-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: community-integration-evidence
-          path: community-report.json
+          path: |
+            community-report.json
+            otel-report.json
           if-no-files-found: error
   package:
     needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations]
@@ -136,7 +142,7 @@ jobs:
       - run: python -m pip install setuptools==80.9.0 wheel==0.45.1 coverage==7.6.12 -r requirements.txt
       - name: Measure branch coverage
         run: |
-          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client -m unittest discover -s tests -v
+          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client,audit_export -m unittest discover -s tests -v
           python -m coverage report -m
           python -m coverage json -o coverage-report.json
       - run: python -m pip wheel --no-build-isolation --no-deps --wheel-dir dist .
@@ -151,6 +157,7 @@ jobs:
           "$RUNNER_TEMP/agentic-package/bin/agentic-trusted-scan" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-service" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-client" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-audit-export" --help
       - run: sha256sum dist/*.whl > dist/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -16,3 +16,9 @@ echo 'a5aa13e8cabb452a326dcf281158f716e3b8efcc80edd32e506d8aa119560c51  opa' | s
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o cdx https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
 echo 'bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  cdx' | sha256sum -c -
 chmod 0755 opa cdx
+
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o collector.tar.gz https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz
+echo '928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391  collector.tar.gz' | sha256sum -c -
+mkdir -p collector-extracted
+tar -xzf collector.tar.gz -C collector-extracted --no-same-owner --no-same-permissions
+install -m 0755 "$(find collector-extracted -type f -name otelcol-contrib -print -quit)" collector
