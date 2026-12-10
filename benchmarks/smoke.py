@@ -15,6 +15,12 @@ CASES = [
     ("mcp_unpinned", ".json", '{"mcpServers":{"demo":{"command":"npx","args":["-y","mcp-demo"]}}}', {"AI-MCP-005"}),
     ("mcp_http", ".json", '{"mcpServers":{"demo":{"url":"http://demo.invalid/mcp"}}}', {"AI-MCP-004"}),
     ("mcp_https", ".json", '{"mcpServers":{"demo":{"url":"https://demo.invalid/mcp"}}}', set()),
+    ("output_execution", ".py", "def run(model_output):\n    eval(model_output)\n", {"AI-OUT-007"}),
+    ("output_display", ".py", "def run(model_output):\n    print(model_output)\n", set()),
+    ("rag_http", ".yaml", "qdrant:\n  url: http://demo.invalid\n", {"AI-RAG-006"}),
+    ("rag_tls", ".yaml", "qdrant:\n  url: https://demo.invalid\n", set()),
+    ("mcp_python_pinned", ".py", 'command = ["npx", "-y", "mcp-demo@1.2.3"]\n', set()),
+    ("mcp_python_unpinned", ".py", 'command = ["npx", "-y", "mcp-demo"]\n', {"AI-MCP-005"}),
 ]
 
 
@@ -31,7 +37,7 @@ def main():
             fp += len(actual - expected)
             fn += len(expected - actual)
             rows.append({"case":name, "expected":sorted(expected), "actual":sorted(actual)})
-    print(json.dumps({"scope":"10 hand-authored smoke cases; not generalizable", "tp":tp,"fp":fp,"fn":fn,
+    print(json.dumps({"scope":"16 hand-authored smoke cases; not generalizable", "tp":tp,"fp":fp,"fn":fn,
                       "precision":tp/(tp+fp) if tp+fp else None,
                       "recall":tp/(tp+fn) if tp+fn else None, "cases":rows}, indent=2))
     return int(bool(fp or fn))

@@ -6,11 +6,14 @@ import ast
 import json
 import re
 
+MAX_AST_NODES = 50000
+MAX_ANALYSIS_STEPS = 200000
+
 from gate_core import GateError
 
 SOURCES = {"user_input", "user_message", "user_query", "request", "request_data",
            "event_payload", "payload", "body", "query", "message", "text",
-           "retrieved_context", "tool_output", "model_output"}
+           "retrieved_context", "tool_output", "model_output", "llm_output", "completion"}
 SINKS = {"system_prompt", "system_message", "instructions"}
 TOOL_SINKS = {"ShellTool", "BashProcess", "PythonREPLTool"}
 PIN = re.compile(r"@\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$")
@@ -29,13 +32,24 @@ def python_findings(content, filename):
         tree = ast.parse(content, filename=filename)
     except SyntaxError as exc:
         raise GateError(f"Python parsing failed: {filename}") from exc
+    if sum(1 for _ in ast.walk(tree)) > MAX_AST_NODES:
+        raise GateError("Python AST exceeds analysis complexity limit")
     found = set()
+    steps = 0
+
+    def tick():
+        nonlocal steps
+        steps += 1
+        if steps > MAX_ANALYSIS_STEPS:
+            raise GateError("Python dataflow exceeds analysis complexity limit")
+
     functions = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
     def emit(rule, node):
         found.add((rule, node.lineno))
 
     def tainted(node, env, depth=0):
+        tick()
         if node is None:
             return False
         if isinstance(node, ast.Name):
@@ -60,6 +74,7 @@ def python_findings(content, filename):
         return any(tainted(child, env, depth) for child in ast.iter_child_nodes(node))
 
     def inspect_expr(node, env):
+        tick()
         if node is None:
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
@@ -67,9 +82,23 @@ def python_findings(content, filename):
         if isinstance(node, ast.Call):
             if name_of(node.func) in TOOL_SINKS:
                 emit("AI-AGT-002", node)
+            if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
+                if node.args and tainted(node.args[0], env):
+                    emit("AI-OUT-007", node)
+            if (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "subprocess" and node.func.attr in {"run", "Popen", "call", "check_output"}):
+                shell = any(kw.arg == "shell" and isinstance(kw.value, ast.Constant)
+                            and kw.value.value is True for kw in node.keywords)
+                if shell and node.args and tainted(node.args[0], env):
+                    emit("AI-OUT-007", node)
             for kw in node.keywords:
                 if kw.arg in SINKS and tainted(kw.value, env):
                     emit("AI-PRM-003", kw.value)
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts and all(
+                isinstance(v, ast.Constant) and isinstance(v.value, str) for v in node.elts):
+            command, *args = [v.value for v in node.elts]
+            if unpinned_runner(command, args):
+                emit("AI-MCP-005", node)
         if isinstance(node, ast.Dict):
             pairs = {k.value: v for k, v in zip(node.keys, node.values)
                      if isinstance(k, ast.Constant) and isinstance(k.value, str)}
@@ -101,6 +130,7 @@ def python_findings(content, filename):
     def body(stmts, initial):
         env = dict(initial)
         for stmt in stmts:
+            tick()
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 local = dict(env)
                 for arg in stmt.args.posonlyargs + stmt.args.args + stmt.args.kwonlyargs:
@@ -149,32 +179,77 @@ def unpinned_runner(command, args):
     runner = command.rsplit("/", 1)[-1]
     if runner not in {"npx", "uvx"}:
         return False
-    packages = []
-    skip = False
-    for arg in args:
-        if skip:
-            skip = False
-            packages.append(arg)
-        elif arg in {"--from", "--package", "-p"}:
-            skip = True
-        elif arg.startswith(("--from=", "--package=")):
-            packages.append(arg.split("=", 1)[1])
-        elif not arg.startswith("-"):
-            packages.append(arg)
+    explicit = []
+    positional = None
+    i = 0
+    options = {"--from", "--package", "-p", "--with"}
+    while i < len(args):
+        arg = args[i]
+        if arg in options:
+            if i + 1 >= len(args):
+                return True
+            explicit.append(args[i + 1])
+            i += 2
+            continue
+        if any(arg.startswith(option + "=") for option in options):
+            explicit.append(arg.split("=", 1)[1])
+        elif arg in {"-y", "--yes", "--quiet", "-q", "--no-cache"}:
+            pass
+        elif arg == "--":
+            positional = args[i + 1] if i + 1 < len(args) else None
             break
+        elif arg.startswith("-"):
+            return True
+        else:
+            positional = arg
+            break
+        i += 1
+    packages = explicit or ([positional] if positional else [])
     if not packages:
         return True
-    package = packages[0]
     if runner == "uvx":
-        return not bool(re.search(r"==\d+(?:\.\d+)+(?:[a-zA-Z0-9.-]+)?$", package))
-    return not bool(PIN.search(package))
+        return not all(re.search(r"==\d+(?:\.\d+)+(?:[a-zA-Z0-9.-]+)?$", p) for p in packages)
+    return not all(PIN.search(p) for p in packages)
+
+
+def _unique_json(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise GateError("Duplicate JSON key in scanned manifest")
+        result[key] = value
+    return result
+
+
+def _unique_yaml(content):
+    import yaml
+
+    class UniqueLoader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        loader.flatten_mapping(node)
+        result = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            try:
+                duplicate = key in result
+            except TypeError as exc:
+                raise GateError("Unsupported YAML mapping key") from exc
+            if duplicate:
+                raise GateError("Duplicate YAML key in scanned manifest")
+            result[key] = loader.construct_object(value_node, deep=deep)
+        return result
+
+    UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    return yaml.load(content, Loader=UniqueLoader)
 
 
 def manifest_findings(content, suffix):
     """Parse configuration, never invoke declared tools or resolve URLs."""
     import yaml
     try:
-        data = json.loads(content) if suffix == ".json" else yaml.safe_load(content)
+        data = json.loads(content, object_pairs_hook=_unique_json) if suffix == ".json" else _unique_yaml(content)
     except (ValueError, yaml.YAMLError, RecursionError) as exc:
         raise GateError("Invalid JSON/YAML manifest") from exc
     found = set()
@@ -187,6 +262,12 @@ def manifest_findings(content, suffix):
         seen.add(id(value))
         if isinstance(value, dict):
             for key, item in value.items():
+                if isinstance(key, str) and key.lower() in {"qdrant", "weaviate", "chroma", "pinecone", "pgvector", "vector_store", "vector_db"} and isinstance(item, dict):
+                    endpoints = [item.get("url"), item.get("endpoint"), item.get("host")]
+                    if any(isinstance(ep, str) and ep.lower().startswith("http://") for ep in endpoints):
+                        found.add("AI-RAG-006")
+                    if item.get("allow_anonymous") is True or item.get("auth_enabled") is False or ("auth" in item and item["auth"] is None):
+                        found.add("AI-RAG-006")
                 if key in {"mcpServers", "mcp_servers"} and isinstance(item, dict):
                     for server in item.values():
                         if not isinstance(server, dict):

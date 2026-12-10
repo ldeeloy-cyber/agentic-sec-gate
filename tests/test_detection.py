@@ -60,3 +60,47 @@ class DetectionTests(unittest.TestCase):
         b = build_sarif(findings, build_active_rules({}))
         self.assertEqual(a["runs"][0]["results"][0]["partialFingerprints"],
                          b["runs"][0]["results"][0]["partialFingerprints"])
+
+    def test_python_mcp_pinning(self):
+        safe = 'command = ["npx", "-y", "mcp-demo@1.2.3"]\n'
+        unsafe = 'command = ["npx", "-y", "mcp-demo"]\n'
+        self.assertNotIn("AI-MCP-005", self.rules(safe))
+        self.assertIn("AI-MCP-005", self.rules(unsafe))
+
+    def test_multiple_runner_packages(self):
+        from detection import unpinned_runner
+        self.assertTrue(unpinned_runner("npx", ["-p", "mcp-demo@1.2.3", "-p", "other", "demo"]))
+        self.assertFalse(unpinned_runner("npx", ["-p", "mcp-demo@1.2.3", "-p", "other@2.0.0", "demo"]))
+
+    def test_duplicate_manifests_rejected(self):
+        for suffix, code in [(".json", '{"mcpServers":{}, "mcpServers":{}}'),
+                             (".yaml", "mcpServers: {}\nmcpServers: {}\n")]:
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(GateError):
+                    self.scan(code, suffix)
+
+    def test_structured_rag(self):
+        unsafe = "vector_store:\n  qdrant:\n    url: http://example.invalid\n    auth_enabled: false\n"
+        safe = "vector_store:\n  qdrant:\n    url: https://example.invalid\n    auth_enabled: true\n"
+        self.assertIn("AI-RAG-006", self.rules(unsafe, ".yaml"))
+        self.assertNotIn("AI-RAG-006", self.rules(safe, ".yaml"))
+
+    def test_untrusted_execution(self):
+        self.assertIn("AI-OUT-007", self.rules("def run(model_output):\n    eval(model_output)\n"))
+        self.assertIn("AI-OUT-007", self.rules("import subprocess\nsubprocess.run(input(), shell=True)\n"))
+        self.assertNotIn("AI-OUT-007", self.rules("def run(model_output):\n    print(model_output)\n"))
+
+    def test_bounded_scope(self):
+        self.assertNotIn("AI-PRM-003", self.rules(
+            "def one(user_input):\n    value = user_input\n"
+            "def two():\n    value = 'safe'\n    system_prompt = value\n"))
+
+    def test_bom_redacts_endpoint_paths(self):
+        from scanner import build_ai_bom
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "fixture.py"
+            path.write_text('mcp_url = "https://mcp.example.invalid/private-token?key=synthetic"\n')
+            bom = build_ai_bom([path], root, [])
+            self.assertEqual(bom["ai_and_mcp_endpoints"], ["https://mcp.example.invalid"])
+            self.assertNotIn("private-token", json.dumps(bom))

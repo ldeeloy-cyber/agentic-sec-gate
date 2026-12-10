@@ -22,6 +22,7 @@ from gate_core import GateError, diff_files, load_config as strict_load_config, 
 
 from detection import python_findings, manifest_findings
 import hashlib
+from urllib.parse import urlsplit
 
 VERSION = "2.2.0"
 CONFIG_FILENAME = ".agentic-sec.yml"
@@ -69,7 +70,7 @@ MODEL_REGEX = re.compile(
 )
 
 MCP_ENDPOINT_REGEX = re.compile(
-    r"""https?://[A-Za-z0-9._:-]+(?:/[A-Za-z0-9._/?=&%-]*)?""",
+    r"""https?://[^\s'"<>\]})]+""",
 )
 
 BASE_RULES: List[Dict[str, Any]] = [
@@ -178,6 +179,20 @@ BASE_RULES: List[Dict[str, Any]] = [
             re.compile(r"""(?i)(qdrant|weaviate|chroma).{0,60}(allow_anonymous\s*[:=]\s*True|auth\s*[:=]\s*None)"""),
         ],
     },
+    {
+        "id": "AI-OUT-007",
+        "name": "UntrustedOutputToExecutionSink",
+        "severity": "HIGH",
+        "cvss_score": "8.0",
+        "framework": "OWASP LLM05 (2025) / ASI05 (2026)",
+        "short_description": "Potential untrusted data flow to code or shell execution",
+        "full_description": (
+            "Untrusted model or user output may reach a Python code execution sink or a subprocess "
+            "with shell execution enabled. Use typed, allowlisted operations and validate data outside the model."
+        ),
+        "patterns": [],
+    },
+
 ]
 
 
@@ -301,6 +316,9 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
             if file_path.suffix.lower() in {".yaml", ".yml", ".json"} and rule["id"] == "AI-MCP-005":
                 continue
             for pattern in rule["patterns"]:
+                if (file_path.suffix.lower() == ".py" and rule["id"] == "AI-MCP-005"
+                        and "npx|uvx" in pattern.pattern):
+                    continue
                 if pattern.search(line):
                     key = (rule["id"], rel_path, line_num)
                     if key not in seen:
@@ -361,9 +379,17 @@ def build_ai_bom(
             models_found.add(m.lower())
 
         for ep in MCP_ENDPOINT_REGEX.findall(text):
-            low = ep.lower()
-            if any(k in low for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
-                endpoints_found.add(ep.rstrip("\",');"))
+            try:
+                parsed = urlsplit(ep)
+                host = parsed.hostname
+                if not host or parsed.username is not None or parsed.password is not None:
+                    continue
+                port = parsed.port
+            except ValueError:
+                continue
+            if any(k in ep.lower() for k in ("mcp", "openai", "anthropic", "qdrant", "weaviate", "pinecone", "chroma")):
+                authority = f"[{host}]" if ":" in host else host
+                endpoints_found.add(f"{parsed.scheme}://{authority}" + (f":{port}" if port else ""))
 
     by_severity: Dict[str, int] = {}
     for f in findings:
