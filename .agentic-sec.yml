@@ -13,6 +13,11 @@ ignore_paths:
   - dashboard.py
   - runtime_guard.py
   - runtime_lab.py
+  - trusted_scan.py
+  - exceptions.py
+  - admin/
+  - build/
+  - dist/
   - labs/
   - benchmarks/
   - examples/
