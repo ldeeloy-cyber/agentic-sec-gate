@@ -1,4 +1,4 @@
-# Engineering roadmap — v3.0.0rc1 status
+# Engineering roadmap — v3.0.0rc2 status
 
 | Phase | Implemented and tested in reference implementation | Still required for full scope |
 | --- | --- | --- |
@@ -10,3 +10,5 @@
 | 3.0 | Local reference gateway, approvals, rate/breaker/kill switch, synthetic banking/RAG | Non-bypassable network/process mediation, workload federation, egress controls, distributed state and external telemetry |
 
 Final release gate: three review passes (functional, adversarial/security, architecture/operations), evidence on the exact head commit, independent review and administrative protection. This is a release candidate, not full production completion. No fabricated claims or metrics.
+
+RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categories (see LLM_ASSURANCE.md). This does not eliminate the remaining production tasks in the table.

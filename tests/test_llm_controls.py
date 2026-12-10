@@ -45,7 +45,7 @@ class LLMControlTests(unittest.TestCase):
             return True
         g.register_tool(Tool("read","read",False,validator,lambda a,t:a))
         g.seal()
-        self.assertEqual(g.invoke(tok,"read",{"tenant":"alpha"})["result"],{"tenant":"alpha"})
+        self.assertEqual(g.invoke(tok,"read",{"tenant":"alpha"})["status"],"DENY")
 
     def test_output_policy_and_secret_fail_closed(self):
         for output in [{"secret":"synthetic"},{"wrong":1}]:
@@ -78,3 +78,35 @@ class LLMControlTests(unittest.TestCase):
         for i in range(10):
             self.assertEqual(g.invoke(c["agent"],"payment",{"account":"alpha","amount":i+1})["status"],"APPROVAL_REQUIRED")
         self.assertEqual(g.invoke(c["agent"],"payment",{"account":"alpha","amount":11})["reason"],"approval_queue_full")
+
+    def test_strict_output_registration(self):
+        g=Gateway(strict_output=True)
+        with self.assertRaises(GateError):
+            g.register_tool(Tool("read","read",False,lambda a,t:True,lambda a,t:{}))
+
+    def test_audit_resists_anonymous_and_throttled_flood(self):
+        g,c=create_demo(limit=1)
+        self.assertEqual(g.invoke(c["agent"],"balance",{"account":"alpha"})["status"],"ALLOW")
+        for _ in range(100):
+            g.invoke("invalid","balance",{})
+            g.invoke(c["agent"],"balance",{})
+        events=g.audit(c["operator"])
+        self.assertTrue(any(x["event"]=="ALLOW" for x in events))
+        self.assertEqual(sum(x.get("count",0) for x in events),200)
+
+    def test_artifact_integrity(self):
+        from llm_controls import verify_artifact
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"model.bin"
+            path.write_bytes(b"synthetic model artifact")
+            sha=hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertTrue(verify_artifact(tmp,"model.bin",sha)["verified"])
+            path.write_bytes(b"changed")
+            for name, digest, budget in [("model.bin",sha,100),("model.bin",sha,1),("../model.bin",sha,100)]:
+                with self.assertRaises(GateError):
+                    verify_artifact(tmp,name,digest,budget)
+            (Path(tmp)/"link.bin").symlink_to(path)
+            with self.assertRaises(GateError):
+                verify_artifact(tmp,"link.bin",sha)

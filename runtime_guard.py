@@ -44,9 +44,11 @@ class Gateway:
     Deploy only behind a separate trusted execution boundary: code running in the
     same interpreter can bypass this object. Handlers must be bounded and trusted.
     """
-    def __init__(self, *, clock=time.monotonic, limit=10, window=60, failure_limit=3):
+    def __init__(self, *, clock=time.monotonic, limit=10, window=60, failure_limit=3, strict_output=False):
         require(type(limit) is int and 0 < limit <= 10000 and window > 0, "Invalid rate limit")
         require(type(failure_limit) is int and failure_limit > 0, "Invalid breaker")
+        require(type(strict_output) is bool, "Invalid output policy mode")
+        self.strict_output = strict_output
         self.clock = clock
         self.limit = limit
         self.window = window
@@ -58,6 +60,7 @@ class Gateway:
         self._rate = {}
         self._failures = {}
         self._audit = deque(maxlen=10000)
+        self._suppressed = {}
         self._stopped = False
         self._sealed = False
 
@@ -83,7 +86,8 @@ class Gateway:
             require(tool.name not in self._tools and type(tool.approval) is bool and
                     callable(tool.validator) and callable(tool.handler) and
                     (not tool.approval or callable(tool.review)) and
-                    (tool.output_policy is None or callable(tool.output_policy)), "Invalid tool")
+                    (tool.output_policy is None or callable(tool.output_policy)) and
+                    (not self.strict_output or callable(tool.output_policy)), "Invalid tool")
             self._tools[tool.name] = tool
 
     def seal(self):
@@ -102,6 +106,11 @@ class Gateway:
         return None
 
     def _event(self, outcome, reason, principal=None, tool=None):
+        # Do not let unauthenticated or throttled traffic evict authenticated audit events.
+        if principal is None or reason == "rate_limit":
+            key = ("anonymous" if principal is None else principal[0], reason)
+            self._suppressed[key] = min(self._suppressed.get(key, 0) + 1, 2**63-1)
+            return {"status": outcome, "reason": reason}
         self._audit.append({"event": outcome, "reason": reason,
                             "principal": principal[0] if principal else None,
                             "tenant": principal[1] if principal else None,
@@ -143,7 +152,9 @@ class Gateway:
                 raw = canonical(args)
                 clean = json.loads(raw)
                 # Validators receive an isolated copy, not the authorized handler arguments.
-                if tool.validator(json.loads(raw), principal[1]) is not True:
+                validation_copy = json.loads(raw)
+                if (tool.validator(validation_copy, principal[1]) is not True or
+                        bounded_json(validation_copy) != raw):
                     return self._event("DENY", "argument_policy", principal, tool)
             except Exception:
                 return self._event("DENY", "argument_policy", principal, tool)
@@ -154,7 +165,9 @@ class Gateway:
                     if len(self._requests) >= 1000 or sum(v['agent'] == principal[0] for v in self._requests.values()) >= 10:
                         return self._event("DENY", "approval_queue_full", principal, tool)
                     try:
-                        review = tool.review(json.loads(raw), principal[1])
+                        review_copy = json.loads(raw)
+                        review = tool.review(review_copy, principal[1])
+                        require(bounded_json(review_copy) == raw, "Approval arguments changed")
                         public_text(review)
                         require(isinstance(review, str) and 0 < len(review) <= 512 and
                                 not any(ord(c) < 32 or ord(c) == 127 for c in review), "Invalid approval review")
@@ -226,4 +239,6 @@ class Gateway:
             operator = self._auth(token, "operator")
             if not operator:
                 return None
-            return [dict(event) for event in self._audit]
+            return [dict(event) for event in self._audit] + [
+                {"event":"AGGREGATED_DENIAL", "principal":name, "reason":reason, "count":count}
+                for (name, reason), count in sorted(self._suppressed.items())]

@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc1 — validated reference implementation, not production certification**
+**v3.0.0rc2 — validated reference implementation, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -89,3 +89,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 No live LLM, real banking transaction, vault connection, production identity federation or distributed isolation is proven. The gateway is an in-process reference implementation, not a non-bypassable network security boundary. GitHub ruleset settings must be applied and verified by an authorized administrator. No claim of OWASP certification, complete protection or production readiness is made. Public source visibility does not itself grant a license; licensing is pending owner selection.
 
 Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
+
+## LLM security assurance
+
+[OWASP LLM 2026 control matrix](docs/LLM_ASSURANCE.md): all ten categories mapped to reference controls and remaining gaps. Added bounded JSON, output policies, secret-field rejection, immutable tenant evidence, source quote checking, artifact hash verification and resilience regressions. Synthetic tests are not full protection or certification.

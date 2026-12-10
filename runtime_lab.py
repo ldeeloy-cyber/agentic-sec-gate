@@ -8,7 +8,7 @@ from runtime_guard import Gateway, Tool
 
 
 def create_demo(clock=None, limit=50):
-    gateway = Gateway(limit=limit, **({"clock": clock} if clock else {}))
+    gateway = Gateway(limit=limit, strict_output=True, **({"clock": clock} if clock else {}))
     credentials = {name: secrets.token_urlsafe(40) for name in ("agent", "other", "approver", "other_approver", "operator")}
     gateway.add_principal("finance-agent", "alpha", credentials["agent"], "agent",
                           ["balance:read", "payment:simulate", "rag:read"])

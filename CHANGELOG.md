@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0rc2
+
+- OWASP LLM 2026 assurance matrix, bounded JSON and output policies, tenant evidence integrity and exact quotation checking.
+- Isolated breaker state and per-agent pending approvals; rejected callback argument mutation, aggregate denied traffic, bounded artifact verification.
+- Reference controls only; live model/provider and external enforcement remain release gates.
+
 ## 3.0.0rc1
 
 - Hardened scan modes, policy parsing, Git boundaries and exceptions.
