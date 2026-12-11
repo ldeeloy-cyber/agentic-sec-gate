@@ -83,8 +83,86 @@ jobs:
           name: runtime-os-evidence
           path: runtime-os-report.json
           if-no-files-found: error
+  community-integrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Fetch checksum-pinned community tools
+        run: bash integrations/community/install.sh "$RUNNER_TEMP/community"
+      - name: Live community acceptance
+        run: |
+          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" --spire-server "$RUNNER_TEMP/community/spire-server" --spire-agent "$RUNNER_TEMP/community/spire-agent" --keycloak "$RUNNER_TEMP/community/keycloak-26.8.2/bin/kc.sh" > community-report.json
+          cat community-report.json
+      - name: HashiCorp Vault Community compatibility acceptance
+        run: |
+          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/vault" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > vault-report.json
+          cat vault-report.json
+      - name: Live mTLS audit collector acceptance
+        run: |
+          python integrations/community/otel_lab.py --collector "$RUNNER_TEMP/community/collector" > otel-report.json
+          cat otel-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: community-integration-evidence
+          path: |
+            community-report.json
+            vault-report.json
+            otel-report.json
+          if-no-files-found: error
+  conjur-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Live Conjur OSS metadata acceptance
+        run: |
+          python integrations/community/conjur_lab.py > conjur-report.json
+          cat conjur-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: conjur-integration-evidence
+          path: conjur-report.json
+          if-no-files-found: error
+  local-model-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Fetch checksum-pinned local model runner
+        run: bash integrations/community/install_ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Real local model security acceptance
+        run: |
+          python integrations/community/model_lab.py --ollama "$RUNNER_TEMP/ollama/bin/ollama" > model-report.json
+          cat model-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: local-model-security-evidence
+          path: model-report.json
+          if-no-files-found: error
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -95,10 +173,16 @@ jobs:
           RUNTIME_RESULT: ${{ needs.runtime-boundary.result }}
           TRUSTED_RESULT: ${{ needs.trusted-blob-scan.result }}
           EVENT_NAME: ${{ github.event_name }}
+          COMMUNITY_RESULT: ${{ needs.community-integrations.result }}
+          CONJUR_RESULT: ${{ needs.conjur-integration.result }}
+          MODEL_RESULT: ${{ needs.local-model-security.result }}
         run: |
           set -eu
           test "$TESTS_RESULT" = success
           test "$RUNTIME_RESULT" = success
+          test "$COMMUNITY_RESULT" = success
+          test "$CONJUR_RESULT" = success
+          test "$MODEL_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi
@@ -111,7 +195,7 @@ jobs:
       - run: python -m pip install setuptools==80.9.0 wheel==0.45.1 coverage==7.6.12 -r requirements.txt
       - name: Measure branch coverage
         run: |
-          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client -m unittest discover -s tests -v
+          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client,audit_export,model_gate -m unittest discover -s tests -v
           python -m coverage report -m
           python -m coverage json -o coverage-report.json
       - run: python -m pip wheel --no-build-isolation --no-deps --wheel-dir dist .
@@ -126,6 +210,7 @@ jobs:
           "$RUNNER_TEMP/agentic-package/bin/agentic-trusted-scan" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-service" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-runtime-client" --help
+          "$RUNNER_TEMP/agentic-package/bin/agentic-audit-export" --help
       - run: sha256sum dist/*.whl > dist/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -167,6 +252,20 @@ jobs:
           python security_lab.py > lab-report.json
           python -m benchmarks.smoke > benchmark-report.json
           python -m benchmarks.framework_matrix > framework-report.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: '*-evidence'
+          merge-multiple: true
+          path: showcase-evidence
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: agentic-sec-gate-wheel
+          path: showcase-evidence
+      - name: Generate consolidated showcase from local execution and CI evidence
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python integrations/community/showcase.py --evidence showcase-evidence --source "$SOURCE_SHA / run $GITHUB_RUN_ID" --output showcase.html > showcase-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -177,6 +276,8 @@ jobs:
             governance-bom.json
             governance-report.json
             dashboard.html
+            showcase.html
+            showcase-report.json
             runtime-report.json
             lab-report.json
             benchmark-report.json
