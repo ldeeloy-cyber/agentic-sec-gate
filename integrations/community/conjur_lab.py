@@ -114,14 +114,20 @@ def run():
                     need(len(data)<=1_000_000,"response limit")
                     return data
 
+            # OSS routes expose /version, not /health (appliance health endpoint).
+            last="unavailable"
             for _ in range(120):
                 try:
-                    api("/health")
+                    api("/version")
                     break
+                except HTTPError as exc:
+                    last="HTTP "+str(exc.code)
                 except (URLError,TimeoutError):
-                    time.sleep(.5)
+                    last="transport unavailable"
+                time.sleep(.5)
             else:
-                raise GateError("Conjur not ready")
+                states={k:docker("inspect","--format","{{.State.Status}}",name,check=False).stdout.strip() for k,name in names.items()}
+                raise GateError("Conjur not ready ("+last+"; "+json.dumps(states)+")")
             account="agentic"
             data=docker("exec",names["conjur"],"conjurctl","account","create",account).stdout
             match=re.search(r"API key for admin:\s*(\S+)",data,re.I)
