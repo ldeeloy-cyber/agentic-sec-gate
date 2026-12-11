@@ -22,3 +22,14 @@ echo '928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391  collecto
 mkdir -p collector-extracted
 tar -xzf collector.tar.gz -C collector-extracted --no-same-owner --no-same-permissions
 install -m 0755 "$(find collector-extracted -type f -name otelcol-contrib -print -quit)" collector
+
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -o spire.tar.gz https://github.com/spiffe/spire/releases/download/v1.16.0/spire-1.16.0-linux-amd64-musl.tar.gz
+echo '7bcf5e167151a1fc58293768462b44e155ba8784214582aefa6adf18c633d1d5  spire.tar.gz' | sha256sum -c -
+mkdir -p spire-extracted
+tar -xzf spire.tar.gz -C spire-extracted --no-same-owner --no-same-permissions
+for binary in spire-server spire-agent; do
+  install -m 0755 "$(find spire-extracted -type f -name "$binary" -print -quit)" "$binary"
+done
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -o keycloak.tar.gz https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz
+echo 'dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f  keycloak.tar.gz' | sha256sum -c -
+tar -xzf keycloak.tar.gz --no-same-owner --no-same-permissions

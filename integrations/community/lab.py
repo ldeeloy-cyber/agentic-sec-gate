@@ -45,7 +45,7 @@ def opa_decision(binary, policy, value):
     return decision
 
 
-def run(bao, opa, cdx):
+def run(bao, opa, cdx, spire_server=None, spire_agent=None, keycloak=None):
     cases = []
     def check(label, condition):
         verify(condition, label)
@@ -125,6 +125,12 @@ def run(bao, opa, cdx):
             else:
                 raise GateError("Untrusted CA accepted")
 
+            if spire_server or spire_agent or keycloak:
+                verify(all((spire_server,spire_agent,keycloak)), "All federation tools required")
+                from federation import spire_lab,keycloak_lab
+                spire_lab(root,spire_server,spire_agent,api,administrator,base,cert,key,first,second,check)
+                keycloak_lab(root,keycloak,api,administrator,base,cert,key,first,second,check)
+
             inventory=read_json(ROOT/"labs/inventory.json")
             registry=read_json(ROOT/"labs/registry.json")
             report=assess(inventory,registry)
@@ -169,9 +175,11 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     for name in ("bao","opa","cdx"):
         p.add_argument("--"+name,required=True)
+    for name in ("spire-server","spire-agent","keycloak"):
+        p.add_argument("--"+name)
     args=p.parse_args()
     try:
-        print(json.dumps(run(args.bao,args.opa,args.cdx),indent=2))
+        print(json.dumps(run(args.bao,args.opa,args.cdx,args.spire_server,args.spire_agent,args.keycloak),indent=2))
     except Exception as exc:
         # No API response bodies, credentials or subprocess output in public logs.
         print("Community acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__ + (f" HTTP {exc.code}" if isinstance(exc,HTTPError) else "")),file=sys.stderr)

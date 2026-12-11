@@ -85,7 +85,7 @@ jobs:
           if-no-files-found: error
   community-integrations:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     permissions:
       contents: read
     steps:
@@ -99,7 +99,7 @@ jobs:
         run: bash integrations/community/install.sh "$RUNNER_TEMP/community"
       - name: Live community acceptance
         run: |
-          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > community-report.json
+          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" --spire-server "$RUNNER_TEMP/community/spire-server" --spire-agent "$RUNNER_TEMP/community/spire-agent" --keycloak "$RUNNER_TEMP/community/keycloak-26.8.2/bin/kc.sh" > community-report.json
           cat community-report.json
       - name: Live mTLS audit collector acceptance
         run: |
