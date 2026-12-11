@@ -30,3 +30,5 @@ RC3 merged at cd57dda; all eight required checks bound, main workflow 4866839283
 RC4 also adds a bounded stopped-journal exporter via OTLP HTTPS/mTLS and a real OpenTelemetry Collector acceptance with local file sink. Production SIEM retention/correlation, immutable storage, and resilient delivery remain open.
 
 RC4 federation extension: SPIRE JWT-SVID and Keycloak service-account tokens exchanged through real OpenBao JWT auth roles, with bound subject/issuer/audience/authorized party and short-lived scoped tokens. Validation pending exact CI. Conjur OSS and HashiCorp Vault Community, model red-team and production integrations remain open.
+
+RC4 extended community lab: SPIRE/Keycloak federation (15 actual cases passed in 48782073867), HashiCorp Vault Community metadata compatibility (48782423104), Conjur OSS scoped metadata/key rotation and local Ollama model policy invariants added; exact current CI evidence needed for latter two. Production identity rotation and trust refresh, independent LLM red-team frameworks and larger corpus remain open.

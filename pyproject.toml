@@ -22,4 +22,4 @@ agentic-runtime-client = "runtime_client:main"
 agentic-audit-export = "audit_export:main"
 
 [tool.setuptools]
-py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers", "llm_controls", "runtime_service", "runtime_client", "audit_export"]
+py-modules = ["scanner", "gate_core", "detection", "governance", "governance_cli", "remediation", "security_lab", "dashboard", "runtime_guard", "runtime_lab", "trusted_scan", "exceptions", "providers", "llm_controls", "runtime_service", "runtime_client", "audit_export", "model_gate"]
