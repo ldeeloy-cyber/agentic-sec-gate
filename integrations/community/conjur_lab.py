@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import quote
+from urllib.parse import quote,urlsplit
 from urllib.request import Request,build_opener,HTTPSHandler,ProxyHandler
 from urllib.error import HTTPError,URLError
 
@@ -144,7 +144,7 @@ def run():
 - !host other
 - !permit
   role: !host observer
-  privilege: read
+  privileges: [read]
   resource: !host finance
 """
             response=json.loads(api("/policies/"+account+"/policy/root","POST",policy,admin,"application/x-yaml"))
@@ -173,7 +173,7 @@ def run():
                 raise GateError("untrusted CA accepted")
             # Rotate only the disposable observer's API key. Existing issued access
             # tokens may remain valid to expiry; rotation is not token revocation.
-            rotated=api("/authn/"+account+"/api_key?role="+quote("host/observer",safe=""),
+            rotated=api("/authn/"+account+"/api_key?role="+quote(account+":host:observer",safe=""),
                         "PUT",b"",admin).decode().strip()
             need(rotated and rotated!=observer_key,"rotation response")
             try:
@@ -198,5 +198,5 @@ if __name__=="__main__":
         print(json.dumps(run(),indent=2))
     except Exception as exc:
         print("Conjur acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__+
-              (f" HTTP {exc.code}" if isinstance(exc,HTTPError) else "")),file=sys.stderr)
+              (f" HTTP {exc.code} endpoint={urlsplit(exc.url).path.split(chr(47))[1]}" if isinstance(exc,HTTPError) else "")),file=sys.stderr)
         raise SystemExit(1)

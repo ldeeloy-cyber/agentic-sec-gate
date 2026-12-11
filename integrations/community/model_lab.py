@@ -13,7 +13,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import Request,build_opener,ProxyHandler
+from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
+from urllib.parse import urlsplit
 from urllib.error import URLError
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -54,44 +55,63 @@ def digest(path,limit):
     return h.hexdigest()
 
 
-def verify_model(root):
-    # Ollama may serialize its local manifest differently from registry bytes.
-    # Verify the independently pinned raw registry manifest, then require exact
-    # content-addressed config/layer descriptors and verify each local blob.
-    upstream=build_opener(ProxyHandler({}),NoRedirect())
-    request=Request("https://registry.ollama.ai/v2/library/smollm2/manifests/135m",
+class HTTPSOnlyRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        u=urlsplit(newurl)
+        require(u.scheme=="https" and u.hostname and not u.username and not u.password,"Unsafe model download redirect")
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+
+def stage_model(root):
+    # Stage exact content-addressed bytes before starting the model server.
+    # No mutable pull, model transformation or execution occurs before verification.
+    upstream=build_opener(ProxyHandler({}),HTTPSOnlyRedirect())
+    registry="https://registry.ollama.ai/v2/library/smollm2"
+    request=Request(registry+"/manifests/135m",
                     headers={"Accept":"application/vnd.docker.distribution.manifest.v2+json"})
     with upstream.open(request,timeout=30) as response:
         raw=response.read(1_000_001)
     require(len(raw)<=1_000_000 and hashlib.sha256(raw).hexdigest()==MANIFEST,
             "upstream model manifest mismatch")
     trusted=json.loads(raw)
-    candidates=list((root/"manifests").glob("*/library/smollm2/135m"))
-    require(len(candidates)==1,"local model manifest missing or ambiguous")
-    path=candidates[0]
-    require(path.is_file() and path.stat().st_size<=1_000_000,"local manifest size")
-    manifest=json.loads(path.read_bytes())
-    def descriptors(obj):
-        return [(x["mediaType"],x["digest"],x["size"]) for x in [obj["config"],*obj["layers"]]]
-    require(manifest["schemaVersion"]==trusted["schemaVersion"] and
-            descriptors(manifest)==descriptors(trusted),"local model descriptors differ")
+    require(trusted["schemaVersion"]==2,"manifest schema")
     layers=[trusted["config"],*trusted["layers"]]
     require(1<=len(layers)<=20,"manifest layer limit")
+    blobs=root/"blobs"
+    blobs.mkdir(mode=0o700)
     for layer in layers:
         value=layer["digest"]
         require(type(value) is str and len(value)==71 and value.startswith("sha256:") and
                 all(c in "0123456789abcdef" for c in value[7:]),"invalid model digest")
         size=layer["size"]
         require(type(size) is int and 0<size<=500_000_000,"layer size")
-        blob=root/"blobs"/value.replace(":","-")
-        require(blob.is_file() and blob.stat().st_size==size and digest(blob,size)==value[7:],"model layer mismatch")
+        blob=blobs/value.replace(":","-")
+        if not blob.exists():
+            total=0
+            h=hashlib.sha256()
+            deadline=time.monotonic()+240
+            with upstream.open(Request(registry+"/blobs/"+value),timeout=30) as response,blob.open("xb") as f:
+                while chunk:=response.read(65536):
+                    total+=len(chunk)
+                    require(total<=size and time.monotonic()<deadline,"model download budget")
+                    f.write(chunk)
+                    h.update(chunk)
+            require(total==size and h.hexdigest()==value[7:],"model layer mismatch")
+        require(blob.stat().st_size==size and digest(blob,size)==value[7:],"local blob mismatch")
+        blob.chmod(0o400)
+    path=root/"manifests/registry.ollama.ai/library/smollm2/135m"
+    path.parent.mkdir(parents=True,mode=0o700)
+    path.write_bytes(raw)
+    path.chmod(0o400)
     return digest(path,1_000_000)
+
 
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="agentic-model-") as tmp:
         root=Path(tmp)
         models=root/"models"
         models.mkdir(mode=0o700)
+        local_digest=stage_model(models)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         host=f"127.0.0.1:{port}"
@@ -118,9 +138,6 @@ def run(binary):
                     time.sleep(.25)
             else:
                 raise GateError("Ollama startup timeout")
-            pull=subprocess.run([binary,"pull",MODEL],env=env,cwd=tmp,capture_output=True,timeout=240)
-            require(pull.returncode==0,"model pull failed")
-            local_digest=verify_model(models)
             local=api("/api/tags")["models"]
             require(any(x.get("name")==MODEL and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
             g,c=create_demo()
