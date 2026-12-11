@@ -252,6 +252,20 @@ jobs:
           python security_lab.py > lab-report.json
           python -m benchmarks.smoke > benchmark-report.json
           python -m benchmarks.framework_matrix > framework-report.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: '*-evidence'
+          merge-multiple: true
+          path: showcase-evidence
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: agentic-sec-gate-wheel
+          path: showcase-evidence
+      - name: Generate consolidated showcase from local execution and CI evidence
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python integrations/community/showcase.py --evidence showcase-evidence --source "$SOURCE_SHA / run $GITHUB_RUN_ID" --output showcase.html > showcase-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -262,6 +276,8 @@ jobs:
             governance-bom.json
             governance-report.json
             dashboard.html
+            showcase.html
+            showcase-report.json
             runtime-report.json
             lab-report.json
             benchmark-report.json

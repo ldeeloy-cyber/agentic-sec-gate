@@ -32,3 +32,5 @@ RC4 also adds a bounded stopped-journal exporter via OTLP HTTPS/mTLS and a real 
 RC4 federation extension: SPIRE JWT-SVID and Keycloak service-account tokens exchanged through real OpenBao JWT auth roles, with bound subject/issuer/audience/authorized party and short-lived scoped tokens. Validation pending exact CI. Conjur OSS and HashiCorp Vault Community, model red-team and production integrations remain open.
 
 RC4 extended community lab: SPIRE/Keycloak federation (15 actual cases passed in 48782073867), HashiCorp Vault Community metadata compatibility (48782423104), Conjur OSS scoped metadata/key rotation and local Ollama model policy invariants added; exact current CI evidence needed for latter two. Production identity rotation and trust refresh, independent LLM red-team frameworks and larger corpus remain open.
+
+2026-12-11: 11 required checks verified bound to Actions; PR #19 remains draft. Added consolidated showcase with real scanner enforce exits, governance and synthetic runtime and current-run integration evidence. Added runtime-client CLI tests to address coverage omission. Remaining independent model benchmark and production gates unchanged.

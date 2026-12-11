@@ -17,3 +17,7 @@ I designed and built a reference platform that combines AI-specific static analy
 
 ## Evidence discipline
 Use the latest successful CI run and exact commit when citing metrics. Describe generated fixtures as regression tests, not independent real-world accuracy. Do not claim production deployment, full OWASP compliance, real vault integrations, or business impact until verified.
+
+## Consolidated showcase
+
+From repository root, run `python integrations/community/showcase.py --output showcase.html`. This executes the actual scanner twice on isolated copies of fixed fixtures (enforce mode: expected exit 1 vulnerable, 0 secure), governance and the nine runtime scenarios, then generates offline HTML. CI downloads the current run's evidence and coverage artifacts and adds a consolidated snapshot; see `agentic-sec-gate-reports/showcase.html` and `showcase-report.json`. No model, credential or network dependency for the local core demo. The CI snapshot is not live telemetry; it does not certify production. The in-memory runtime does not establish an OS boundary; that is covered by the separate Linux UID integration job. Source label is informational, not a cryptographic attestation of the report. Use a fresh output filename for each execution.
