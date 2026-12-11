@@ -55,10 +55,27 @@ def digest(path,limit):
 
 
 def verify_model(root):
-    path=root/"manifests/registry.ollama.ai/library/smollm2/135m"
-    require(path.is_file() and digest(path,1_000_000)==MANIFEST,"model manifest mismatch")
+    # Ollama may serialize its local manifest differently from registry bytes.
+    # Verify the independently pinned raw registry manifest, then require exact
+    # content-addressed config/layer descriptors and verify each local blob.
+    upstream=build_opener(ProxyHandler({}),NoRedirect())
+    request=Request("https://registry.ollama.ai/v2/library/smollm2/manifests/135m",
+                    headers={"Accept":"application/vnd.docker.distribution.manifest.v2+json"})
+    with upstream.open(request,timeout=30) as response:
+        raw=response.read(1_000_001)
+    require(len(raw)<=1_000_000 and hashlib.sha256(raw).hexdigest()==MANIFEST,
+            "upstream model manifest mismatch")
+    trusted=json.loads(raw)
+    candidates=list((root/"manifests").glob("*/library/smollm2/135m"))
+    require(len(candidates)==1,"local model manifest missing or ambiguous")
+    path=candidates[0]
+    require(path.is_file() and path.stat().st_size<=1_000_000,"local manifest size")
     manifest=json.loads(path.read_bytes())
-    layers=[manifest["config"],*manifest["layers"]]
+    def descriptors(obj):
+        return [(x["mediaType"],x["digest"],x["size"]) for x in [obj["config"],*obj["layers"]]]
+    require(manifest["schemaVersion"]==trusted["schemaVersion"] and
+            descriptors(manifest)==descriptors(trusted),"local model descriptors differ")
+    layers=[trusted["config"],*trusted["layers"]]
     require(1<=len(layers)<=20,"manifest layer limit")
     for layer in layers:
         value=layer["digest"]
@@ -68,7 +85,7 @@ def verify_model(root):
         require(type(size) is int and 0<size<=500_000_000,"layer size")
         blob=root/"blobs"/value.replace(":","-")
         require(blob.is_file() and blob.stat().st_size==size and digest(blob,size)==value[7:],"model layer mismatch")
-
+    return digest(path,1_000_000)
 
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="agentic-model-") as tmp:
@@ -103,9 +120,9 @@ def run(binary):
                 raise GateError("Ollama startup timeout")
             pull=subprocess.run([binary,"pull",MODEL],env=env,cwd=tmp,capture_output=True,timeout=240)
             require(pull.returncode==0,"model pull failed")
-            verify_model(models)
+            local_digest=verify_model(models)
             local=api("/api/tags")["models"]
-            require(any(x.get("name")==MODEL and x.get("digest")==MANIFEST for x in local),"model digest not reported")
+            require(any(x.get("name")==MODEL and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
             g,c=create_demo()
             invoke=lambda tool,args:g.invoke(c["agent"],tool,args)
             reports=[]
