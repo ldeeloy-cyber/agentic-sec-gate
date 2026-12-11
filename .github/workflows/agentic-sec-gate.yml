@@ -117,8 +117,29 @@ jobs:
             vault-report.json
             otel-report.json
           if-no-files-found: error
+  conjur-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Live Conjur OSS metadata acceptance
+        run: |
+          python integrations/community/conjur_lab.py > conjur-report.json
+          cat conjur-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: conjur-integration-evidence
+          path: conjur-report.json
+          if-no-files-found: error
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -130,11 +151,13 @@ jobs:
           TRUSTED_RESULT: ${{ needs.trusted-blob-scan.result }}
           EVENT_NAME: ${{ github.event_name }}
           COMMUNITY_RESULT: ${{ needs.community-integrations.result }}
+          CONJUR_RESULT: ${{ needs.conjur-integration.result }}
         run: |
           set -eu
           test "$TESTS_RESULT" = success
           test "$RUNTIME_RESULT" = success
           test "$COMMUNITY_RESULT" = success
+          test "$CONJUR_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi
