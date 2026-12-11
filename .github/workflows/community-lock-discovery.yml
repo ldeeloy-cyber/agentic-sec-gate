@@ -1,0 +1,15 @@
+name: community-lock-discovery
+on:
+  push:
+    branches: ['release/v3.0-community-integrations']
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 integrations/community/discover_locks.py

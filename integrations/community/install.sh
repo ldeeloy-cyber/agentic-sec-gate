@@ -33,3 +33,8 @@ done
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -o keycloak.tar.gz https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz
 echo 'dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f  keycloak.tar.gz' | sha256sum -c -
 tar -xzf keycloak.tar.gz --no-same-owner --no-same-permissions
+
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -o vault.zip https://releases.hashicorp.com/vault/2.2.2/vault_2.2.2_linux_amd64.zip
+echo '5700edf139113609962fe371af7d2a53de8ecb720d545dc39b43de204515d3c4  vault.zip' | sha256sum -c -
+unzip -q vault.zip vault
+chmod 0755 vault

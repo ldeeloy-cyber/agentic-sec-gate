@@ -101,6 +101,10 @@ jobs:
         run: |
           python integrations/community/lab.py --bao "$RUNNER_TEMP/community/bao" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" --spire-server "$RUNNER_TEMP/community/spire-server" --spire-agent "$RUNNER_TEMP/community/spire-agent" --keycloak "$RUNNER_TEMP/community/keycloak-26.8.2/bin/kc.sh" > community-report.json
           cat community-report.json
+      - name: HashiCorp Vault Community compatibility acceptance
+        run: |
+          python integrations/community/lab.py --bao "$RUNNER_TEMP/community/vault" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > vault-report.json
+          cat vault-report.json
       - name: Live mTLS audit collector acceptance
         run: |
           python integrations/community/otel_lab.py --collector "$RUNNER_TEMP/community/collector" > otel-report.json
@@ -110,6 +114,7 @@ jobs:
           name: community-integration-evidence
           path: |
             community-report.json
+            vault-report.json
             otel-report.json
           if-no-files-found: error
   package:
