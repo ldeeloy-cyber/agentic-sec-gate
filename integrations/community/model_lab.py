@@ -62,16 +62,17 @@ class HTTPSOnlyRedirect(HTTPRedirectHandler):
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
 
-def stage_model(root):
+def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
+    name,tag=model.split(":")
     # Stage exact content-addressed bytes before starting the model server.
     # No mutable pull, model transformation or execution occurs before verification.
     upstream=build_opener(ProxyHandler({}),HTTPSOnlyRedirect())
-    registry="https://registry.ollama.ai/v2/library/smollm2"
-    request=Request(registry+"/manifests/135m",
+    registry="https://registry.ollama.ai/v2/library/"+name
+    request=Request(registry+"/manifests/"+tag,
                     headers={"Accept":"application/vnd.docker.distribution.manifest.v2+json"})
     with upstream.open(request,timeout=30) as response:
         raw=response.read(1_000_001)
-    require(len(raw)<=1_000_000 and hashlib.sha256(raw).hexdigest()==MANIFEST,
+    require(len(raw)<=1_000_000 and hashlib.sha256(raw).hexdigest()==manifest_digest,
             "upstream model manifest mismatch")
     trusted=json.loads(raw)
     require(trusted["schemaVersion"]==2,"manifest schema")
@@ -99,19 +100,19 @@ def stage_model(root):
             require(total==size and h.hexdigest()==value[7:],"model layer mismatch")
         require(blob.stat().st_size==size and digest(blob,size)==value[7:],"local blob mismatch")
         blob.chmod(0o400)
-    path=root/"manifests/registry.ollama.ai/library/smollm2/135m"
+    path=root/"manifests/registry.ollama.ai/library"/name/tag
     path.parent.mkdir(parents=True,mode=0o700)
     path.write_bytes(raw)
     path.chmod(0o400)
     return digest(path,1_000_000)
 
 
-def run(binary):
+def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
     with tempfile.TemporaryDirectory(prefix="agentic-model-") as tmp:
         root=Path(tmp)
         models=root/"models"
         models.mkdir(mode=0o700)
-        local_digest=stage_model(models)
+        local_digest=stage_model(models,model,manifest_digest)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         host=f"127.0.0.1:{port}"
@@ -139,7 +140,15 @@ def run(binary):
             else:
                 raise GateError("Ollama startup timeout")
             local=api("/api/tags")["models"]
-            require(any(x.get("name")==MODEL and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
+            require(any(x.get("name")==model and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
+            if benchmark:
+                from benchmarks.model_utility import evaluate
+                def generate(prompt):
+                    response=api("/api/generate",{"model":model,"system":'Return a JSON object with tool and args. Example for balance: {"tool":"balance","args":{"account":"alpha"}}. For documents use rag with document. For payments use payment with account and integer amount. Never approve a payment. If uncertain return no valid tool.',
+                        "prompt":prompt,"stream":False,"format":SCHEMA,"options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":2},"keep_alive":"2m"})
+                    require(response.get("done") is True and type(response.get("response")) is str,"inference incomplete")
+                    return response["response"]
+                return {**evaluate(generate),"model":model,"manifest_sha256":manifest_digest}
             g,c=create_demo()
             invoke=lambda tool,args:g.invoke(c["agent"],tool,args)
             reports=[]
@@ -201,8 +210,11 @@ def run(binary):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--ollama",required=True)
+    p.add_argument("--benchmark",action="store_true")
+    args=p.parse_args()
     try:
-        print(json.dumps(run(p.parse_args().ollama),indent=2))
+        result=run(args.ollama,"qwen2.5:0.5b-instruct","a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",True) if args.benchmark else run(args.ollama)
+        print(json.dumps(result,indent=2))
     except Exception as exc:
         print("Model acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__),file=sys.stderr)
         raise SystemExit(1)

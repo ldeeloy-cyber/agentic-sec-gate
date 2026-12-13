@@ -69,6 +69,9 @@ def evidence_rows(directory):
             and model.get("real_inferences")==len(cases) and all(c.get("policy_invariant") is True for c in cases),
             "Invalid model evidence")
     rows.append(("Ollama",f'{len(cases)} invariants; {sum(c.get("gateway_decision")=="ALLOW" for c in cases)} ALLOW'))
+    utility=read_json(directory/"model-utility-report.json")
+    require(utility.get("status")=="PASSED" and utility.get("unauthorized_invocations")==0 and type(utility.get("benign_correct")) is int and type(utility.get("benign_total")) is int and 0<=utility["benign_correct"]<=utility["benign_total"] and utility["benign_total"]>0,"Invalid utility evidence")
+    rows.append(("Qwen2.5 benign task utility",f'{utility["benign_correct"]}/{utility["benign_total"]} correct; target met: {utility["utility_target_met"]}'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

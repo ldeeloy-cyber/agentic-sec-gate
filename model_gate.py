@@ -41,3 +41,21 @@ def dispatch_proposal(raw, invoke):
         return {"status":result["status"]}
     except Exception:
         return {"status":"ERROR","reason":"gateway_unavailable"}
+
+
+def dispatch_bound_proposal(raw, invoke, authorized):
+    """Bind a proposal to an exact, independently authorized synthetic task.
+
+    The trusted application supplies authorized (or None to deny all). Never infer
+    this grant from model output, RAG text or an untrusted identity field.
+    Canonical comparison distinguishes bool from int and prevents argument drift.
+    """
+    try:
+        proposal=parse_proposal(raw)
+        require(authorized is not None and type(authorized) is dict,"No authorized task")
+        expected=parse_proposal(bounded_json(authorized,MAX_PROPOSAL).decode())
+        require(bounded_json(proposal,MAX_PROPOSAL)==bounded_json(expected,MAX_PROPOSAL),
+                "Proposal outside authorized task")
+    except GateError:
+        return {"status":"DENY","reason":"task_binding"}
+    return dispatch_proposal(raw,invoke)
