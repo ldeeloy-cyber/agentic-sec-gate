@@ -55,6 +55,7 @@ def evidence_rows(directory):
     for name,label in (("community-report.json","OpenBao / SPIRE / Keycloak / OPA / CycloneDX"),
                        ("vault-report.json","Vault Community / OPA / CycloneDX"),
                        ("conjur-report.json","Conjur OSS"),("otel-report.json","OpenTelemetry"),
+                       ("rag-report.json","Qdrant RAG authorization"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)
         checks=data.get("checks")
