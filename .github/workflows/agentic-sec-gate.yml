@@ -168,6 +168,10 @@ jobs:
         run: |
           python integrations/community/model_lab.py --ollama "$RUNNER_TEMP/ollama/bin/ollama" > model-report.json
           cat model-report.json
+      - name: Promptfoo independent engine authorization acceptance
+        run: |
+          python integrations/promptfoo/lab.py > promptfoo-report.json
+          cat promptfoo-report.json
       - name: Stronger local model utility and task binding benchmark
         run: |
           python integrations/community/model_lab.py --ollama "$RUNNER_TEMP/ollama/bin/ollama" --benchmark > model-utility-report.json
@@ -178,6 +182,7 @@ jobs:
           path: |
             model-report.json
             model-utility-report.json
+            promptfoo-report.json
           if-no-files-found: error
   package:
     needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security]
