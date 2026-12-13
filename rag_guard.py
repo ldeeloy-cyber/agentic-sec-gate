@@ -3,7 +3,7 @@
 Tenant is supplied by the authenticated gateway, never by a model proposal.
 A read-only database credential is not a tenant boundary by itself.
 """
-import hashlib
+import re
 import json
 import math
 import ssl
@@ -25,11 +25,12 @@ def vector(value,dimension):
 
 class QdrantSearch:
     def __init__(self,base,collection,credential,*,ca_file=None):
-        self.url=origin(base)+"/collections/"+identifier(collection)+"/points/query"
+        require(type(collection) is str and re.fullmatch(r"[A-Za-z0-9_-]{1,128}",collection),"Invalid collection")
+        self.url=origin(base)+"/collections/"+collection+"/points/query"
         self.credential=safe_token(credential)
         ctx=ssl.create_default_context(cafile=ca_file)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
-        self.opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ctx)
+        self.opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ctx))
 
     def __call__(self,query):
         try:
