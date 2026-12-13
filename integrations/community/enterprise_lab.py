@@ -4,6 +4,8 @@ No production data. Docker DB on loopback; same CI UID for service processes.
 The DB connection is local lab-only; production needs verified TLS and distinct UIDs.
 """
 import contextlib
+import hashlib
+import ssl
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -85,6 +87,17 @@ def setup(root,opa,base,cert,key,check):
                  "-subj","/CN=agentic-worker","-addext","extendedKeyUsage=clientAuth",
                  "-keyout",client_key,"-out",client])
         client_key.chmod(0o600)
+        peers={};pins={}
+        for mount in ("spire","keycloak"):
+            peer_cert,peer_key=work/(mount+".pem"),work/(mount+".key")
+            command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                     "-subj","/CN="+mount+"-workload","-addext","extendedKeyUsage=clientAuth",
+                     "-keyout",peer_key,"-out",peer_cert])
+            peer_key.chmod(0o600)
+            peers[mount]=(str(peer_cert),str(peer_key))
+            pins[mount]=hashlib.sha256(ssl.PEM_cert_to_DER_cert(peer_cert.read_text())).hexdigest()
+        peer_ca=work/"workload-ca.pem"
+        peer_ca.write_text("".join(Path(pair[0]).read_text() for pair in peers.values()))
         opaport=port(); opaurl=f"https://127.0.0.1:{opaport}"
         with process([opa,"run","--server","--addr",opaurl,"--tls-cert-file",cert,
                       "--tls-private-key-file",key,"--tls-ca-cert-file",client,
@@ -118,7 +131,7 @@ def setup(root,opa,base,cert,key,check):
             def state(gid):
                 return query("SELECT state FROM agentic.grants WHERE id='"+gid+"';")
             @contextlib.contextmanager
-            def worker(label,*,bad_pdp=False,bad_db=False):
+            def worker(label,mount,*,bad_pdp=False,bad_db=False):
                 listen=port()
                 db=worker_env.copy()
                 if bad_db:
@@ -127,22 +140,34 @@ def setup(root,opa,base,cert,key,check):
                      "pdp":{"base":"https://127.0.0.1:1" if bad_pdp else opaurl,
                             "ca":str(cert),"cert":str(client),"key":str(client_key)},
                      "database":{"psql":psql,"env":db},"listen":["127.0.0.1",listen],
-                     "cert":str(cert),"key":str(key)}
+                     "cert":str(cert),"key":str(key),"peer_ca":str(peer_ca),"peer_pins":pins}
                 path=work/(label+".json");path.write_text(json.dumps(cfg));path.chmod(0o600)
                 with process([sys.executable,ROOT/"enterprise_runtime.py","--config",path],work) as proc:
-                    service=JsonTLS(f"https://127.0.0.1:{listen}",str(cert))
+                    url=f"https://127.0.0.1:{listen}"
+                    service=JsonTLS(url,str(cert),*peers[mount])
                     def ready():
                         return service.post("/invoke",{}).get("status")=="ERROR"
                     wait(proc,ready,"Runtime replica",80)
-                    yield lambda value:service.post("/invoke",value)
+                    yield service,url
             def acceptance(mount,jwt,wrong):
                 principal=mount+"-finance"
                 def request(gid,credential=jwt,proposal=PROPOSAL,issuer=mount):
                     return {"issuer":issuer,"jwt":credential,"grant":gid,"proposal":proposal}
                 def record(label,condition):
                     check("distributed_"+mount+"_"+label,condition)
-                with worker(mount+"-a") as a,worker(mount+"-b") as b:
+                with worker(mount+"-a",mount) as (a_service,url),worker(mount+"-b",mount) as (b_service,_):
+                    a=lambda value:a_service.post("/invoke",value)
+                    b=lambda value:b_service.post("/invoke",value)
                     gid=grant(principal)
+                    try:
+                        JsonTLS(url,str(cert)).post("/invoke",request(gid))
+                    except (OSError,URLError):
+                        record("inbound_client_cert_required",state(gid)=="READY")
+                    else:
+                        raise GateError("Runtime accepted connection without client certificate")
+                    other="spire" if mount=="keycloak" else "keycloak"
+                    wrong_peer=JsonTLS(url,str(cert),*peers[other])
+                    record("stolen_jwt_wrong_peer_denied",wrong_peer.post("/invoke",request(gid))["status"]=="DENY" and state(gid)=="READY")
                     record("wrong_issuer_or_claim_denied",a(request(gid,wrong))["status"]!="ALLOW" and state(gid)=="READY")
                     record("tampered_signature_denied",a(request(gid,jwt.rsplit(".",1)[0]+".AAAA"))["status"]!="ALLOW" and state(gid)=="READY")
                     record("tenant_override_denied",a(request(gid,proposal={"tool":"balance","args":{"account":"beta"}}))["status"]=="DENY" and state(gid)=="READY")
@@ -158,13 +183,13 @@ def setup(root,opa,base,cert,key,check):
                     ledger=PostgresLedger(psql,worker_env)
                     record("uncertain_claim_retained",ledger.claim(pending,principal,PROPOSAL,secrets.token_hex(32))
                            and a(request(pending))["status"]=="DENY" and state(pending)=="CLAIMED")
-                with worker(mount+"-restart") as restarted:
-                    record("restart_replay_denied",restarted(request(gid))["status"]=="DENY")
+                with worker(mount+"-restart",mount) as (restarted,_):
+                    record("restart_replay_denied",restarted.post("/invoke",request(gid))["status"]=="DENY")
                 outage=grant(principal)
-                with worker(mount+"-pdp-outage",bad_pdp=True) as unavailable:
-                    record("pdp_outage_fail_closed",unavailable(request(outage))["status"]=="ERROR" and state(outage)=="READY")
-                with worker(mount+"-db-outage",bad_db=True) as unavailable:
-                    record("db_outage_fail_closed",unavailable(request(outage))["status"]=="ERROR" and state(outage)=="READY")
+                with worker(mount+"-pdp-outage",mount,bad_pdp=True) as (unavailable,_):
+                    record("pdp_outage_fail_closed",unavailable.post("/invoke",request(outage))["status"]=="ERROR" and state(outage)=="READY")
+                with worker(mount+"-db-outage",mount,bad_db=True) as (unavailable,_):
+                    record("db_outage_fail_closed",unavailable.post("/invoke",request(outage))["status"]=="ERROR" and state(outage)=="READY")
             yield acceptance
     finally:
         subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)

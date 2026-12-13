@@ -5,6 +5,7 @@ A grant is consumed before execution; an uncertain claim is never retried.
 """
 import argparse
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -112,14 +113,20 @@ class PostgresLedger:
 
 
 class FederatedRuntime:
-    def __init__(self,broker,pdp,ledger):
+    def __init__(self,broker,pdp,ledger,peer_pins):
         self.broker=broker
         self.pdp=pdp
         self.ledger=ledger
+        require(type(peer_pins) is dict and set(peer_pins)==set(MOUNTS),"Invalid peer pin configuration")
+        self.peer_pins={k:hexvalue(v) for k,v in peer_pins.items()}
+        require(len(set(self.peer_pins.values()))==len(MOUNTS),"Peer certificates must be distinct")
 
-    def dispatch(self,request):
+    def dispatch(self,request,peer_digest):
         try:
             fields(request,{"issuer","jwt","grant","proposal"})
+            mount=request["issuer"]
+            if type(mount) is not str or mount not in self.peer_pins or type(peer_digest) is not str or not hmac.compare_digest(self.peer_pins[mount],peer_digest):
+                return {"status":"DENY","reason":"peer_identity"}
             grant=hexvalue(request["grant"])
             proposal=request["proposal"]
             fields(proposal,{"tool","args"})
@@ -157,7 +164,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raw=self.rfile.read(length)
             require(len(raw)==length,"Incomplete request")
             value=json.loads(raw,object_pairs_hook=unique_object)
-            result=self.server.runtime.dispatch(value)
+            peer=self.connection.getpeercert(binary_form=True)
+            require(bool(peer),"Missing peer certificate")
+            result=self.server.runtime.dispatch(value,hashlib.sha256(peer).hexdigest())
         except Exception:
             result={"status":"DENY","reason":"invalid_request"}
         raw=bounded_json(result,4096)
@@ -192,14 +201,16 @@ def main():
     try:
         require(os.geteuid()!=0,"Use dedicated non-root account")
         cfg=read_json(a.config)
-        fields(cfg,{"broker","pdp","database","listen","cert","key"})
+        fields(cfg,{"broker","pdp","database","listen","cert","key","peer_ca","peer_pins"})
         b=cfg["broker"]; d=cfg["pdp"]; db=cfg["database"]
         runtime=FederatedRuntime(Broker(JsonTLS(b["base"],b["ca"])),
                                  PDP(JsonTLS(d["base"],d["ca"],d["cert"],d["key"])),
-                                 PostgresLedger(db["psql"],db["env"]))
+                                 PostgresLedger(db["psql"],db["env"]),cfg["peer_pins"])
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cfg["cert"],cfg["key"])
+        ctx.load_verify_locations(cafile=cfg["peer_ca"])
+        ctx.verify_mode=ssl.CERT_REQUIRED
         require(cfg["listen"][0]=="127.0.0.1","Reference service is loopback only")
         with Server(tuple(cfg["listen"]),runtime,ctx) as server:
             server.serve_forever(poll_interval=.2)

@@ -12,33 +12,33 @@ class EnterpriseTests(unittest.TestCase):
         self.b=Mock();self.b.authenticate.return_value="spire-finance"
         self.p=Mock();self.p.allow.return_value=True
         self.l=Mock();self.l.claim.return_value=True;self.l.complete.return_value=True
-        self.g=FederatedRuntime(self.b,self.p,self.l)
+        self.g=FederatedRuntime(self.b,self.p,self.l,{"spire":"b"*64,"keycloak":"c"*64})
 
     def test_success_and_order(self):
-        self.assertEqual(self.g.dispatch(R)["status"],"ALLOW")
+        self.assertEqual(self.g.dispatch(R,"b"*64)["status"],"ALLOW")
         nonce=self.l.claim.call_args.args[-1]
         self.l.complete.assert_called_once_with(R["grant"],nonce)
 
     def test_local_floor(self):
-        self.assertEqual(self.g.dispatch({**R,"proposal":{"tool":"balance","args":{"account":"beta"}}})["status"],"DENY")
+        self.assertEqual(self.g.dispatch({**R,"proposal":{"tool":"balance","args":{"account":"beta"}}},"b"*64)["status"],"DENY")
         self.b.authenticate.assert_not_called()
 
     def test_pdp_denial(self):
         self.p.allow.return_value=False
-        self.assertEqual(self.g.dispatch(R)["status"],"DENY")
+        self.assertEqual(self.g.dispatch(R,"b"*64)["status"],"DENY")
         self.l.claim.assert_not_called()
 
     def test_replay_and_uncertain_completion(self):
         self.l.claim.return_value=False
-        self.assertEqual(self.g.dispatch(R)["status"],"DENY")
+        self.assertEqual(self.g.dispatch(R,"b"*64)["status"],"DENY")
         self.l.complete.assert_not_called()
         self.l.claim.return_value=True;self.l.complete.return_value=False
-        self.assertEqual(self.g.dispatch(R)["status"],"ERROR")
+        self.assertEqual(self.g.dispatch(R,"b"*64)["status"],"ERROR")
 
     def test_dependencies_fail_closed(self):
         for obj,method in ((self.b,"authenticate"),(self.p,"allow"),(self.l,"claim")):
             m=getattr(obj,method);m.side_effect=OSError("private")
-            self.assertEqual(self.g.dispatch(R),{"status":"ERROR","reason":"dependency_or_request_rejected"})
+            self.assertEqual(self.g.dispatch(R,"b"*64),{"status":"ERROR","reason":"dependency_or_request_rejected"})
             m.side_effect=None
 
     def test_broker_revokes(self):
@@ -57,3 +57,40 @@ class EnterpriseTests(unittest.TestCase):
         ledger=PostgresLedger("/usr/bin/false",{})
         with self.assertRaises(GateError):
             ledger.claim("bad","spire-finance",P,"a"*64)
+
+
+    def test_wrong_peer_and_missing_peer(self):
+        for peer in (None,"c"*64,"d"*64):
+            self.assertEqual(self.g.dispatch(R,peer),{"status":"DENY","reason":"peer_identity"})
+        self.b.authenticate.assert_not_called()
+
+    def test_broker_rejects_incorrect_role_and_revokes(self):
+        t=Mock()
+        t.post.side_effect=[{"auth":{"client_token":"synthetic","lease_duration":61,"policies":["agentic-runtime"],"entity_id":"id"}},{}]
+        with self.assertRaises(GateError):
+            Broker(t).authenticate("spire","a.b.c")
+        self.assertEqual(t.post.call_args.args[0],"/v1/auth/token/revoke-self")
+
+    def test_broker_revocation_failure_denies(self):
+        t=Mock()
+        t.post.side_effect=[{"auth":{"client_token":"synthetic","lease_duration":60,"policies":["agentic-runtime"],"entity_id":"id"}},OSError("unavailable")]
+        with self.assertRaises(OSError):
+            Broker(t).authenticate("spire","a.b.c")
+
+    def test_db_strict_response_and_no_retry(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        ledger=PostgresLedger("/usr/bin/false",{})
+        with patch("enterprise_runtime.subprocess.run") as run:
+            for response in (SimpleNamespace(returncode=1,stdout="t"),SimpleNamespace(returncode=0,stdout="t\nf")):
+                run.return_value=response
+                with self.assertRaises(GateError):
+                    ledger.claim("a"*64,"spire-finance",P,"b"*64)
+            run.return_value=SimpleNamespace(returncode=0,stdout="t\n")
+            self.assertTrue(ledger.complete("a"*64,"b"*64))
+            self.assertEqual(run.call_count,3)
+
+    def test_invalid_pin_config(self):
+        for pins in ({},{"spire":"b"*64,"keycloak":"b"*64},{"spire":"invalid","keycloak":"c"*64}):
+            with self.assertRaises(GateError):
+                FederatedRuntime(self.b,self.p,self.l,pins)
