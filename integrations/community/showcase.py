@@ -56,6 +56,7 @@ def evidence_rows(directory):
                        ("vault-report.json","Vault Community / OPA / CycloneDX"),
                        ("conjur-report.json","Conjur OSS"),("otel-report.json","OpenTelemetry"),
                        ("rag-report.json","Qdrant RAG authorization"),
+                       ("semgrep-report.json","Semgrep CE JS/TS"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)
         checks=data.get("checks")

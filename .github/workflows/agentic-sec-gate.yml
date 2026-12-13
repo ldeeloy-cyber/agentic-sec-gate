@@ -105,6 +105,10 @@ jobs:
         run: |
           python integrations/community/lab.py --bao "$RUNNER_TEMP/community/vault" --opa "$RUNNER_TEMP/community/opa" --cdx "$RUNNER_TEMP/community/cdx" > vault-report.json
           cat vault-report.json
+      - name: Semgrep CE JS and TS taint acceptance
+        run: |
+          python integrations/semgrep/lab.py > semgrep-report.json
+          cat semgrep-report.json
       - name: Fetch checksum-pinned Qdrant
         run: bash integrations/community/install_qdrant.sh "$RUNNER_TEMP/qdrant"
       - name: Live RAG authorization acceptance
@@ -123,6 +127,7 @@ jobs:
             vault-report.json
             otel-report.json
             rag-report.json
+            semgrep-report.json
           if-no-files-found: error
   conjur-integration:
     runs-on: ubuntu-latest
