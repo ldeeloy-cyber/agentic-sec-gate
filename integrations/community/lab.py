@@ -128,8 +128,10 @@ def run(bao, opa, cdx, spire_server=None, spire_agent=None, keycloak=None):
             if spire_server or spire_agent or keycloak:
                 verify(all((spire_server,spire_agent,keycloak)), "All federation tools required")
                 from federation import spire_lab,keycloak_lab
-                spire_lab(root,spire_server,spire_agent,api,administrator,base,cert,key,first,second,check)
-                keycloak_lab(root,keycloak,api,administrator,base,cert,key,first,second,check)
+                from enterprise_lab import setup
+                with setup(root,opa,base,cert,key,check) as distributed:
+                    spire_lab(root,spire_server,spire_agent,api,administrator,base,cert,key,first,second,check,distributed)
+                    keycloak_lab(root,keycloak,api,administrator,base,cert,key,first,second,check,distributed)
 
             inventory=read_json(ROOT/"labs/inventory.json")
             registry=read_json(ROOT/"labs/registry.json")

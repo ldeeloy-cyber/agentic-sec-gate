@@ -1,0 +1,170 @@
+"""Disposable two-worker federation + external mTLS OPA + PostgreSQL acceptance.
+
+No production data. Docker DB on loopback; same CI UID for service processes.
+The DB connection is local lab-only; production needs verified TLS and distinct UIDs.
+"""
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from urllib.error import URLError,HTTPError
+from enterprise_runtime import JsonTLS,fingerprint,PostgresLedger
+from gate_core import GateError
+from federation import port,process,wait,need
+
+ROOT=Path(__file__).resolve().parents[2]
+IMAGE="postgres@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd"
+PROPOSAL={"tool":"balance","args":{"account":"alpha"}}
+
+
+def command(args,**kw):
+    p=subprocess.run([str(x) for x in args],capture_output=True,text=True,timeout=kw.pop("timeout",30),**kw)
+    need(p.returncode==0,"Enterprise lab command failed: "+str(args[0]))
+    return p.stdout.strip()
+
+
+@contextlib.contextmanager
+def setup(root,opa,base,cert,key,check):
+    work=root/"enterprise";work.mkdir(mode=0o700)
+    psql=shutil.which("psql")
+    need(bool(psql),"psql client unavailable")
+    name="agentic-pg-"+secrets.token_hex(6)
+    admin_pw,worker_pw=secrets.token_hex(24),secrets.token_hex(24)
+    envfile=work/"db.env"
+    envfile.write_text("POSTGRES_PASSWORD="+admin_pw+"\nPOSTGRES_HOST_AUTH_METHOD=scram-sha-256\n")
+    envfile.chmod(0o600)
+    command(["docker","pull",IMAGE],timeout=240)
+    try:
+        command(["docker","run","-d","--name",name,"-p","127.0.0.1::5432","--env-file",envfile,IMAGE])
+        addr=command(["docker","port",name,"5432/tcp"])
+        need(bool(re.fullmatch(r"127\.0\.0\.1:\d+",addr)),"DB bind mismatch")
+        dbport=addr.split(":")[1]
+        def db_env(user,password):
+            pgpass=work/(user+".pgpass")
+            pgpass.write_text("127.0.0.1:"+dbport+":postgres:"+user+":"+password+"\n")
+            pgpass.chmod(0o600)
+            return {"PGHOST":"127.0.0.1","PGPORT":dbport,"PGDATABASE":"postgres",
+                    "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"disable"}
+        admin_env=db_env("postgres",admin_pw)
+        worker_env=db_env("agentic_worker",worker_pw)
+        def query(sql,env=admin_env):
+            return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],input=sql,
+                           env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2",**env})
+        for _ in range(80):
+            try:
+                if query("SELECT 1;")=="1":break
+            except GateError:
+                pass
+            time.sleep(.25)
+        else:
+            raise GateError("PostgreSQL not ready")
+        query("CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"';")
+        query((ROOT/"integrations/enterprise/schema.sql").read_text())
+        try:
+            query("SELECT * FROM agentic.grants;",worker_env)
+        except GateError:
+            check("worker_direct_table_read_denied",True)
+        else:
+            raise GateError("Worker can access grant table")
+        try:
+            query("INSERT INTO agentic.grants(id,principal,proposal,expires_at) VALUES ('"+("a"*64)+"','"+("b"*64)+"','"+("c"*64)+"',now());",worker_env)
+        except GateError:
+            check("worker_direct_grant_creation_denied",True)
+        else:
+            raise GateError("Worker can create grant")
+        client,client_key=work/"client.pem",work/"client.key"
+        command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                 "-subj","/CN=agentic-worker","-addext","extendedKeyUsage=clientAuth",
+                 "-keyout",client_key,"-out",client])
+        client_key.chmod(0o600)
+        opaport=port(); opaurl=f"https://127.0.0.1:{opaport}"
+        with process([opa,"run","--server","--addr",opaurl,"--tls-cert-file",cert,
+                      "--tls-private-key-file",key,"--tls-ca-cert-file",client,
+                      "--authentication=tls","--authorization=basic","--skip-version-check",
+                      ROOT/"integrations/enterprise/runtime.rego",ROOT/"integrations/enterprise/authz.rego"],work) as pdp:
+            def probe():
+                return JsonTLS(opaurl,str(cert),str(client),str(client_key)).post(
+                    "/v1/data/agentic/runtime/allow",{"input":{"principal":"spire-finance","proposal":PROPOSAL}}).get("result") is True
+            wait(pdp,probe,"OPA mTLS policy",80)
+            try:
+                JsonTLS(opaurl,str(cert)).post("/v1/data/agentic/runtime/allow",{"input":{}})
+            except (OSError,URLError):
+                check("pdp_client_certificate_required",True)
+            else:
+                raise GateError("OPA accepted unauthenticated client")
+            transport=JsonTLS(opaurl,str(cert),str(client),str(client_key))
+            try:
+                transport.post("/v1/policies/unauthorized",{})
+            except HTTPError as exc:
+                check("pdp_management_access_denied",exc.code in (401,403,405))
+            else:
+                raise GateError("OPA management endpoint allowed")
+            check("pdp_unknown_principal_denied",transport.post("/v1/data/agentic/runtime/allow",
+                  {"input":{"principal":"unknown","proposal":PROPOSAL}}).get("result") is False)
+            def grant(principal,proposal=PROPOSAL,expired=False):
+                gid=secrets.token_hex(32)
+                interval="-1 second" if expired else "10 minutes"
+                query("INSERT INTO agentic.grants(id,principal,proposal,expires_at) VALUES ('"+
+                      gid+"','"+fingerprint(principal)+"','"+fingerprint(proposal)+"',now()+interval '"+interval+"');")
+                return gid
+            def state(gid):
+                return query("SELECT state FROM agentic.grants WHERE id='"+gid+"';")
+            @contextlib.contextmanager
+            def worker(label,*,bad_pdp=False,bad_db=False):
+                listen=port()
+                db=worker_env.copy()
+                if bad_db:
+                    db["PGPORT"]="1"
+                cfg={"broker":{"base":base,"ca":str(cert)},
+                     "pdp":{"base":"https://127.0.0.1:1" if bad_pdp else opaurl,
+                            "ca":str(cert),"cert":str(client),"key":str(client_key)},
+                     "database":{"psql":psql,"env":db},"listen":["127.0.0.1",listen],
+                     "cert":str(cert),"key":str(key)}
+                path=work/(label+".json");path.write_text(json.dumps(cfg));path.chmod(0o600)
+                with process([sys.executable,ROOT/"enterprise_runtime.py","--config",path],work) as proc:
+                    service=JsonTLS(f"https://127.0.0.1:{listen}",str(cert))
+                    def ready():
+                        return service.post("/invoke",{}).get("status")=="ERROR"
+                    wait(proc,ready,"Runtime replica",80)
+                    yield lambda value:service.post("/invoke",value)
+            def acceptance(mount,jwt,wrong):
+                principal=mount+"-finance"
+                def request(gid,credential=jwt,proposal=PROPOSAL,issuer=mount):
+                    return {"issuer":issuer,"jwt":credential,"grant":gid,"proposal":proposal}
+                def record(label,condition):
+                    check("distributed_"+mount+"_"+label,condition)
+                with worker(mount+"-a") as a,worker(mount+"-b") as b:
+                    gid=grant(principal)
+                    record("wrong_issuer_or_claim_denied",a(request(gid,wrong))["status"]!="ALLOW" and state(gid)=="READY")
+                    record("tampered_signature_denied",a(request(gid,jwt.rsplit(".",1)[0]+".AAAA"))["status"]!="ALLOW" and state(gid)=="READY")
+                    record("tenant_override_denied",a(request(gid,proposal={"tool":"balance","args":{"account":"beta"}}))["status"]=="DENY" and state(gid)=="READY")
+                    record("identity_field_denied",a({**request(gid),"principal":"other"})["status"]!="ALLOW" and state(gid)=="READY")
+                    record("cross_principal_grant_denied",a(request(grant("other-principal")))["status"]=="DENY")
+                    record("expired_grant_denied",a(request(grant(principal,expired=True)))["status"]=="DENY")
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        results=[pool.submit(x,request(gid)) for x in (a,b)]
+                        outcomes=sorted(x.result()["status"] for x in results)
+                    record("atomic_cross_replica_claim",outcomes==["ALLOW","DENY"] and state(gid)=="COMPLETE")
+                    record("cross_replica_replay_denied",b(request(gid))["status"]=="DENY")
+                    pending=grant(principal)
+                    ledger=PostgresLedger(psql,worker_env)
+                    record("uncertain_claim_retained",ledger.claim(pending,principal,PROPOSAL,secrets.token_hex(32))
+                           and a(request(pending))["status"]=="DENY" and state(pending)=="CLAIMED")
+                with worker(mount+"-restart") as restarted:
+                    record("restart_replay_denied",restarted(request(gid))["status"]=="DENY")
+                outage=grant(principal)
+                with worker(mount+"-pdp-outage",bad_pdp=True) as unavailable:
+                    record("pdp_outage_fail_closed",unavailable(request(outage))["status"]=="ERROR" and state(outage)=="READY")
+                with worker(mount+"-db-outage",bad_db=True) as unavailable:
+                    record("db_outage_fail_closed",unavailable(request(outage))["status"]=="ERROR" and state(outage)=="READY")
+            yield acceptance
+    finally:
+        subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)

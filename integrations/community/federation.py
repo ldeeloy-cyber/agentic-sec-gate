@@ -82,6 +82,14 @@ def configure_role(api, admin, mount, config, claims, first):
         "token_no_default_policy":True,**claims},admin)
 
 
+def runtime_role(api,admin,mount,claims):
+    api("sys/policies/acl/agentic-runtime","PUT",{"policy":'path "auth/token/revoke-self" { capabilities = ["update"] }'},admin)
+    api("auth/"+mount+"/role/runtime","POST",{
+        "role_type":"jwt","user_claim":"sub","bound_audiences":["agentic-runtime"],
+        "token_policies":["agentic-runtime"],"token_ttl":"60s","token_explicit_max_ttl":"60s",
+        "token_no_default_policy":True,**claims},admin)
+
+
 def acceptance(api,admin,mount,jwt,wrong_jwt,base,ca,first,second,check):
     def login(value):
         return api("auth/"+mount+"/login","POST",{"role":"workload","jwt":value})["auth"]
@@ -142,7 +150,7 @@ def jwks_endpoint(keys, cert, key):
             t.join(5)
 
 
-def spire_lab(root,server,agent,api,admin,base,cert,key,first,second,check):
+def spire_lab(root,server,agent,api,admin,base,cert,key,first,second,check,distributed=None):
     # Short Unix socket paths, inside the private temporary lab directory.
     path=root/"spire"
     path.mkdir(mode=0o700)
@@ -214,16 +222,19 @@ plugins {{
                 configure_role(api,admin,"spire",{"jwks_url":endpoint,"jwks_ca_pem":cert.read_text()},
                                {"bound_subject":allowed},first)
                 acceptance(api,admin,"spire",jwt,wrong,base,cert,first,second,check)
+                if distributed:
+                    runtime_role(api,admin,"spire",{"bound_subject":allowed})
+                    distributed("spire",fetch("agentic-runtime"),jwt)
 
 
-def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check):
+def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check,distributed=None):
     path=root/"keycloak"
     path.mkdir(mode=0o700)
     # The extracted distribution belongs to this disposable CI job.
     kc=Path(kc).resolve()
     import_dir=kc.parent.parent/"data"/"import"
     import_dir.mkdir(parents=True,exist_ok=True)
-    client_a=secrets.token_urlsafe(32); client_b=secrets.token_urlsafe(32)
+    client_a=secrets.token_urlsafe(32); client_b=secrets.token_urlsafe(32); runtime_key=secrets.token_urlsafe(32)
     def client(name,credential,audience):
         return {"clientId":name,"enabled":True,"protocol":"openid-connect",
                 "publicClient":False,"secret":credential,"serviceAccountsEnabled":True,
@@ -234,7 +245,7 @@ def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check):
     realm=import_dir/"agentic-realm.json"
     realm.write_text(json.dumps({"realm":"agentic","enabled":True,"sslRequired":"all",
         "accessTokenLifespan":120,"clients":[client("finance",client_a,"agentic-vault"),
-                                           client("other",client_b,"agentic-vault")]}))
+                                           client("other",client_b,"agentic-vault"),client("finance-runtime",runtime_key,"agentic-runtime")]}))
     realm.chmod(0o600)
     p=port()
     issuer=f"https://127.0.0.1:{p}/realms/agentic"
@@ -269,5 +280,8 @@ def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check):
                             "jwks_ca_pem":cert.read_text(),"bound_issuer":issuer,
                             "jwt_supported_algs":["RS256"]},{"bound_claims":{"azp":"finance"}},first)
             acceptance(api,admin,"keycloak",jwt,wrong,base,cert,first,second,check)
+            if distributed:
+                runtime_role(api,admin,"keycloak",{"bound_claims":{"azp":"finance-runtime"}})
+                distributed("keycloak",login("finance-runtime",runtime_key),jwt)
     finally:
         realm.unlink(missing_ok=True)
