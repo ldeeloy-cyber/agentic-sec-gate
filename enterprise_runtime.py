@@ -1,0 +1,212 @@
+"""Federated, single-use synthetic read gateway. Trusted deployment configuration only.
+
+The JWT broker, policy server, and database are distinct trust dependencies.
+A grant is consumed before execution; an uncertain claim is never retried.
+"""
+import argparse
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import ssl
+import subprocess
+from urllib.request import Request,build_opener,HTTPSHandler,ProxyHandler
+from gate_core import GateError
+from governance import fields,origin,require,unique_object,read_json
+from llm_controls import bounded_json
+from providers import NoRedirect,safe_token
+
+HEX=re.compile(r"[0-9a-f]{64}")
+MOUNTS={"spire":"spire-finance","keycloak":"keycloak-finance"}
+
+
+def fingerprint(value):
+    return hashlib.sha256(bounded_json(value,4096)).hexdigest()
+
+
+def hexvalue(value):
+    require(type(value) is str and HEX.fullmatch(value),"Invalid ledger key")
+    return value
+
+
+class JsonTLS:
+    def __init__(self,base,ca,cert=None,key=None):
+        self.base=origin(base)
+        ctx=ssl.create_default_context(cafile=ca)
+        ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+        require(bool(cert)==bool(key),"Incomplete TLS credential")
+        if cert:
+            ctx.load_cert_chain(cert,key)
+        self.opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ctx))
+
+    def post(self,path,value,headers=None):
+        req=Request(self.base+path,data=bounded_json(value,32768),method="POST",
+                    headers={"Content-Type":"application/json",**(headers or {})})
+        with self.opener.open(req,timeout=5) as response:
+            raw=response.read(65537)
+        require(len(raw)<=65536,"Dependency response too large")
+        return json.loads(raw,object_pairs_hook=unique_object) if raw else {}
+
+
+class Broker:
+    def __init__(self,transport):
+        self.transport=transport
+
+    def authenticate(self,mount,jwt):
+        require(type(mount) is str and mount in MOUNTS,"Unknown issuer")
+        safe_token(jwt)
+        require(len(jwt)<=8192 and jwt.count(".")==2,"Invalid JWT")
+        auth=self.transport.post("/v1/auth/"+mount+"/login",{"role":"runtime","jwt":jwt})["auth"]
+        credential=safe_token(auth["client_token"])
+        try:
+            require(type(auth.get("lease_duration")) is int and 0<auth["lease_duration"]<=60 and
+                    auth.get("policies")==["agentic-runtime"],"Unexpected broker grant")
+            require(type(auth.get("entity_id")) is str and bool(auth["entity_id"]),"Missing broker identity")
+            return MOUNTS[mount]
+        finally:
+            # This temporary broker credential is never passed to the caller or tool.
+            self.transport.post("/v1/auth/token/revoke-self",{},{"X-Vault-Token":credential})
+
+
+class PDP:
+    def __init__(self,transport):
+        self.transport=transport
+
+    def allow(self,principal,proposal):
+        response=self.transport.post("/v1/data/agentic/runtime/allow",
+                                    {"input":{"principal":principal,"proposal":proposal}})
+        return type(response) is dict and response.get("result") is True
+
+
+class PostgresLedger:
+    """Fixed psql statements, restricted DB role, no user-controlled SQL identifiers.
+
+    Connection parameters are trusted operator configuration; password is read via
+    libpq password file, never in command-line arguments. Only validated hex values
+    enter SQL. A failed or ambiguous subprocess response is never retried.
+    """
+    def __init__(self,psql,env):
+        self.psql=psql
+        allowed={"PGHOST","PGPORT","PGDATABASE","PGUSER","PGPASSFILE","PGSSLMODE","PGSSLROOTCERT"}
+        require(type(env) is dict and set(env)<=allowed and
+                all(type(v) is str for v in env.values()),"Invalid DB configuration")
+        self.env={"PATH":os.defpath,"LC_ALL":"C","PGCONNECT_TIMEOUT":"3",
+                  "PGOPTIONS":"-c statement_timeout=4000 -c lock_timeout=3000",**env}
+
+    def _query(self,sql):
+        p=subprocess.run([self.psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],input=sql,
+                         text=True,capture_output=True,env=self.env,timeout=8)
+        require(p.returncode==0 and p.stdout.strip() in ("t","f"),"Ledger unavailable")
+        return p.stdout.strip()=="t"
+
+    def claim(self,grant,principal,proposal,nonce):
+        values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal),hexvalue(nonce)]
+        return self._query("SELECT agentic.claim("+",".join("'"+v+"'" for v in values)+");")
+
+    def complete(self,grant,nonce):
+        values=[hexvalue(grant),hexvalue(nonce)]
+        return self._query("SELECT agentic.complete("+",".join("'"+v+"'" for v in values)+");")
+
+
+class FederatedRuntime:
+    def __init__(self,broker,pdp,ledger):
+        self.broker=broker
+        self.pdp=pdp
+        self.ledger=ledger
+
+    def dispatch(self,request):
+        try:
+            fields(request,{"issuer","jwt","grant","proposal"})
+            grant=hexvalue(request["grant"])
+            proposal=request["proposal"]
+            fields(proposal,{"tool","args"})
+            bounded_json(proposal,4096)
+            # Fixed local safety floor; even an overly permissive PDP cannot expand it.
+            if proposal!={"tool":"balance","args":{"account":"alpha"}}:
+                return {"status":"DENY","reason":"local_policy"}
+            principal=self.broker.authenticate(request["issuer"],request["jwt"])
+            if not self.pdp.allow(principal,proposal):
+                return {"status":"DENY","reason":"external_policy"}
+            nonce=secrets.token_hex(32)
+            if not self.ledger.claim(grant,principal,proposal,nonce):
+                return {"status":"DENY","reason":"grant_unavailable"}
+            # Only a deterministic synthetic read. No real or irreversible side effects.
+            result={"synthetic_balance":1000}
+            require(self.ledger.complete(grant,nonce),"Ledger completion uncertain")
+            return {"status":"ALLOW","result":result}
+        except Exception:
+            return {"status":"ERROR","reason":"dependency_or_request_rejected"}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def do_POST(self):
+        self.connection.settimeout(5)
+        try:
+            require(self.path=="/invoke" and not self.headers.get("Transfer-Encoding") and
+                    self.headers.get_content_type()=="application/json","Invalid route")
+            lengths=self.headers.get_all("Content-Length") or []
+            require(len(lengths)==1 and re.fullmatch(r"[0-9]{1,5}",lengths[0]),"Invalid length")
+            length=int(lengths[0])
+            require(0<length<=16384,"Request budget")
+            raw=self.rfile.read(length)
+            require(len(raw)==length,"Incomplete request")
+            value=json.loads(raw,object_pairs_hook=unique_object)
+            result=self.server.runtime.dispatch(value)
+        except Exception:
+            result={"status":"DENY","reason":"invalid_request"}
+        raw=bounded_json(result,4096)
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length",str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class Server(http.server.HTTPServer):
+    def __init__(self,address,runtime,ctx):
+        self.runtime=runtime
+        self.ctx=ctx
+        super().__init__(address,Handler)
+
+    def get_request(self):
+        sock,addr=super().get_request()
+        sock.settimeout(5)
+        try:
+            return self.ctx.wrap_socket(sock,server_side=True),addr
+        except Exception:
+            sock.close()
+            raise
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config",required=True)
+    a=p.parse_args()
+    try:
+        require(os.geteuid()!=0,"Use dedicated non-root account")
+        cfg=read_json(a.config)
+        fields(cfg,{"broker","pdp","database","listen","cert","key"})
+        b=cfg["broker"]; d=cfg["pdp"]; db=cfg["database"]
+        runtime=FederatedRuntime(Broker(JsonTLS(b["base"],b["ca"])),
+                                 PDP(JsonTLS(d["base"],d["ca"],d["cert"],d["key"])),
+                                 PostgresLedger(db["psql"],db["env"]))
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cfg["cert"],cfg["key"])
+        require(cfg["listen"][0]=="127.0.0.1","Reference service is loopback only")
+        with Server(tuple(cfg["listen"]),runtime,ctx) as server:
+            server.serve_forever(poll_interval=.2)
+        return 0
+    except Exception:
+        return 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
