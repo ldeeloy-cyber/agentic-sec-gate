@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
   community-integrations:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -121,6 +121,10 @@ jobs:
         run: |
           python integrations/community/rag_lab.py --qdrant "$RUNNER_TEMP/qdrant/qdrant" > rag-report.json
           cat rag-report.json
+      - name: Wazuh real audit rule and correlation acceptance
+        run: |
+          python integrations/wazuh/lab.py > wazuh-report.json
+          cat wazuh-report.json
       - name: Live mTLS audit collector acceptance
         run: |
           python integrations/community/otel_lab.py --collector "$RUNNER_TEMP/community/collector" > otel-report.json
@@ -134,6 +138,7 @@ jobs:
             otel-report.json
             rag-report.json
             semgrep-report.json
+            wazuh-report.json
           if-no-files-found: error
   conjur-integration:
     runs-on: ubuntu-latest

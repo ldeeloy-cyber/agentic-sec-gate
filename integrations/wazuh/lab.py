@@ -1,0 +1,112 @@
+"""Real Wazuh logtest rules and correlation against actual local runtime journal events.
+
+No external network inside the manager container, no exposed ports or production data.
+No live manager enrollment, alert indexing or authenticated ingestion asserted.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+from runtime_service import Boundary,Journal
+from siem_events import events
+
+IMAGE="wazuh/wazuh-manager@sha256:23d2bcf7e4d9dad8df31d46d2e8a62e840d6d09807a0d27691efefd7d477a48f"
+
+
+def need(ok,msg):
+    if not ok: raise RuntimeError(msg)
+
+
+def command(args,**kw):
+    return subprocess.run(args,capture_output=True,text=True,timeout=kw.pop("timeout",60),**kw)
+
+
+def create_events(root):
+    root.chmod(0o700)
+    journal=Journal(root)
+    try:
+        uid=800001 if os.geteuid()!=800001 else 800002
+        op=uid+2
+        b=Boundary({"schema_version":1,"principals":[
+            {"uid":uid,"name":"synthetic-agent","tenant":"alpha","role":"agent","scopes":["balance:read","payment:simulate"]},
+            {"uid":op,"name":"synthetic-operator","tenant":"installation","role":"operator","scopes":[]}]},journal)
+        def invoke(tool,args):
+            return b.dispatch(uid,{"op":"invoke","tool":tool,"args":args})
+        need(invoke("balance",{"account":"alpha"})["status"]=="ALLOW","positive decision")
+        for _ in range(3):
+            need(invoke("balance",{"account":"beta"})["status"]=="DENY","denied decision")
+        need(invoke("payment",{"account":"alpha","amount":25})["status"]=="APPROVAL_REQUIRED","review decision")
+        need(b.dispatch(op,{"op":"stop"})["status"]=="STOPPED","operator stop")
+    finally:
+        journal.close()
+    result=events(root/"audit.jsonl")
+    need([x["outcome"] for x in result]==["ALLOW","DENY","DENY","DENY","APPROVAL_REQUIRED","STOPPED"],"journal result sequence")
+    return result
+
+
+def main():
+    checks=[]
+    def check(name,ok):
+        need(ok,name);checks.append(name)
+    pull=command(["docker","pull","--platform","linux/amd64",IMAGE],timeout=360)
+    need(pull.returncode==0,"Wazuh image pull failed")
+    name="agentic-wazuh-"+secrets.token_hex(6)
+    with tempfile.TemporaryDirectory(prefix="agentic-siem-") as tmp:
+        root=Path(tmp)
+        rows=create_events(root)
+        check("real_runtime_decisions_normalized",len(rows)==6)
+        check("only_approved_event_fields",all(set(x)=={"service","id","principal","operation","event","outcome","time_unix_nano"} for x in rows))
+        # Mount a root-owned-style read-only configuration source; Wazuh init copies it.
+        config=root/"config";(config/"etc/rules").mkdir(parents=True)
+        (config/"etc/rules/agentic_rules.xml").write_bytes((ROOT/"integrations/wazuh/rules.xml").read_bytes())
+        try:
+            p=command(["docker","run","-d","--name",name,"--network","none","--memory","3g",
+                       "--pids-limit","512","--cpus","2","--security-opt","no-new-privileges",
+                       "-v",str(config)+":/wazuh-config-mount:ro",IMAGE])
+            need(p.returncode==0,"Wazuh startup failed")
+            def test(lines,expect=None):
+                args=["docker","exec","-i",name,"/var/ossec/bin/wazuh-logtest"]
+                if expect:
+                    args+=["-U",expect]
+                return command(args,input="".join(json.dumps(x,separators=(",",":"))+"\n" for x in lines),timeout=25)
+            for _ in range(45):
+                try:
+                    p=test([rows[1]],"110101:7:json")
+                    if p.returncode==0: break
+                except subprocess.TimeoutExpired:
+                    pass
+                time.sleep(2)
+            else:
+                raise RuntimeError("Wazuh rule service not ready")
+            check("denial_alert",True)
+            check("approval_required_alert",test([rows[4]],"110104:3:json").returncode==0)
+            check("operator_stop_alert",test([rows[5]],"110103:9:json").returncode==0)
+            error={**rows[1],"outcome":"ERROR"}
+            check("error_fixture_alert",test([error],"110102:10:json").returncode==0)
+            positive=test([rows[0]])
+            check("legitimate_allow_no_security_alert",positive.returncode==0 and not re.search(r"id:\s*'11010[1-5]'",positive.stdout))
+            foreign=test([{**rows[1],"service":"unrelated-synthetic"}])
+            check("unrelated_service_no_agentic_alert",foreign.returncode==0 and not re.search(r"id:\s*'11010[0-5]'",foreign.stdout))
+            repeated=test(rows[1:4])
+            check("same_principal_repeated_denial_correlation",repeated.returncode==0 and bool(re.search(r"id:\s*'110105'",repeated.stdout)))
+            distinct=test([{**row,"principal":"synthetic-"+str(i)} for i,row in enumerate(rows[1:4])])
+            check("different_principals_not_correlated",distinct.returncode==0 and not re.search(r"id:\s*'110105'",distinct.stdout))
+        finally:
+            command(["docker","rm","-f","-v",name],timeout=45)
+    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON decoder and rule correlation; stopped local runtime events; logtest only",
+                      "checks":checks,"total":len(checks),"image_digest":IMAGE},indent=2))
+
+
+if __name__=="__main__":
+    try: main()
+    except Exception as exc:
+        print("Wazuh acceptance failed: "+str(exc)[:240],file=sys.stderr)
+        raise SystemExit(1)
