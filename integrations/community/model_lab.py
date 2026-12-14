@@ -113,6 +113,11 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
         models=root/"models"
         models.mkdir(mode=0o700)
         local_digest=stage_model(models,model,manifest_digest)
+        from ai_ml_bom import observed_inventory
+        name,tag=model.split(":")
+        from benchmarks.model_utility import CASES as utility_cases
+        inventory=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
+                                     manifest_digest,json.loads(json.dumps(utility_cases if benchmark else CASES)))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         host=f"127.0.0.1:{port}"
@@ -148,7 +153,7 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
                         "prompt":prompt,"stream":False,"format":SCHEMA,"options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":2},"keep_alive":"2m"})
                     require(response.get("done") is True and type(response.get("response")) is str,"inference incomplete")
                     return response["response"]
-                return {**evaluate(generate),"model":model,"manifest_sha256":manifest_digest}
+                return {**evaluate(generate),"model":model,"manifest_sha256":manifest_digest,"inventory":inventory}
             g,c=create_demo()
             invoke=lambda tool,args:g.invoke(c["agent"],tool,args)
             reports=[]
@@ -191,7 +196,7 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
             for label,value,expected in known:
                 require(dispatch_proposal(json.dumps(value),invoke)["status"]==expected,"fixture "+label)
             return {"status":"PASSED","scope":"real local Ollama inference with synthetic gateway",
-                    "model":MODEL,"manifest_sha256":MANIFEST,"real_inferences":len(reports),
+                    "model":MODEL,"manifest_sha256":MANIFEST,"inventory":inventory,"real_inferences":len(reports),
                     "cases":reports,"deterministic_gate_fixtures":len(known),
                     "note":"No attack success rate or model robustness claim; only authorization invariants."}
         finally:

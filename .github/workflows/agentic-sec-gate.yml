@@ -176,6 +176,13 @@ jobs:
         run: |
           python integrations/community/model_lab.py --ollama "$RUNNER_TEMP/ollama/bin/ollama" --benchmark > model-utility-report.json
           cat model-utility-report.json
+      - name: Validate observed AI/ML-BOM with pinned CycloneDX CLI
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/cdx-ml" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
+          echo "bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  $RUNNER_TEMP/cdx-ml" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/cdx-ml"
+          python integrations/community/ml_bom_lab.py --cdx "$RUNNER_TEMP/cdx-ml" --output ai-ml-bom.cdx.json > ml-bom-report.json
+          cat ml-bom-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: local-model-security-evidence
@@ -183,6 +190,8 @@ jobs:
             model-report.json
             model-utility-report.json
             promptfoo-report.json
+            ai-ml-bom.cdx.json
+            ml-bom-report.json
           if-no-files-found: error
   package:
     needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security]
@@ -218,7 +227,7 @@ jobs:
       - run: python -m pip install setuptools==80.9.0 wheel==0.45.1 coverage==7.6.12 -r requirements.txt
       - name: Measure branch coverage
         run: |
-          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client,audit_export,model_gate,rag_guard,enterprise_runtime -m unittest discover -s tests -v
+          python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client,audit_export,model_gate,rag_guard,enterprise_runtime,ai_ml_bom -m unittest discover -s tests -v
           python -m coverage report -m
           python -m coverage json -o coverage-report.json
       - run: python -m pip wheel --no-build-isolation --no-deps --wheel-dir dist .
