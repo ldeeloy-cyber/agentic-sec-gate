@@ -41,14 +41,14 @@ def create_events(root):
         def invoke(tool,args):
             return b.dispatch(uid,{"op":"invoke","tool":tool,"args":args})
         need(invoke("balance",{"account":"alpha"})["status"]=="ALLOW","positive decision")
-        for _ in range(3):
+        for _ in range(5):
             need(invoke("balance",{"account":"beta"})["status"]=="DENY","denied decision")
         need(invoke("payment",{"account":"alpha","amount":25})["status"]=="APPROVAL_REQUIRED","review decision")
         need(b.dispatch(op,{"op":"stop"})["status"]=="STOPPED","operator stop")
     finally:
         journal.close()
     result=events(root/"audit.jsonl")
-    need([x["outcome"] for x in result]==["ALLOW","DENY","DENY","DENY","APPROVAL_REQUIRED","STOPPED"],"journal result sequence")
+    need([x["outcome"] for x in result]==["ALLOW"]+["DENY"]*5+["APPROVAL_REQUIRED","STOPPED"],"journal result sequence")
     return result
 
 
@@ -62,7 +62,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="agentic-siem-") as tmp:
         root=Path(tmp)
         rows=create_events(root)
-        check("real_runtime_decisions_normalized",len(rows)==6)
+        check("real_runtime_decisions_normalized",len(rows)==8)
         check("only_approved_event_fields",all(set(x)=={"service","id","principal","operation","event","outcome","time_unix_nano"} for x in rows))
         # Mount a root-owned-style read-only configuration source; Wazuh init copies it.
         config=root/"config";(config/"etc/rules").mkdir(parents=True)
@@ -87,18 +87,24 @@ def main():
             else:
                 raise RuntimeError("Wazuh rule service not ready")
             check("denial_alert",True)
-            check("approval_required_alert",test([rows[4]],"110104:3:json").returncode==0)
-            check("operator_stop_alert",test([rows[5]],"110103:9:json").returncode==0)
+            check("approval_required_alert",test([rows[-2]],"110104:3:json").returncode==0)
+            check("operator_stop_alert",test([rows[-1]],"110103:9:json").returncode==0)
             error={**rows[1],"outcome":"ERROR"}
             check("error_fixture_alert",test([error],"110102:10:json").returncode==0)
             positive=test([rows[0]])
             check("legitimate_allow_no_security_alert",positive.returncode==0 and not re.search(r"id:\s*'11010[1-5]'",positive.stdout))
             foreign=test([{**rows[1],"service":"unrelated-synthetic"}])
             check("unrelated_service_no_agentic_alert",foreign.returncode==0 and not re.search(r"id:\s*'11010[0-5]'",foreign.stdout))
-            repeated=test(rows[1:4])
-            check("same_principal_repeated_denial_correlation",repeated.returncode==0 and bool(re.search(r"id:\s*'110105'",repeated.stdout)))
-            distinct=test([{**row,"principal":"synthetic-"+str(i)} for i,row in enumerate(rows[1:4])])
-            check("different_principals_not_correlated",distinct.returncode==0 and not re.search(r"id:\s*'110105'",distinct.stdout))
+            def ids(p):
+                return re.findall(r"(?m)^\s*id:\s*['\"]?(\d+)['\"]?\s*$",p.stdout)
+            distinct=test([{**row,"principal":"synthetic-"+str(i)} for i,row in enumerate(rows[1:6])])
+            check("different_principals_not_correlated",distinct.returncode==0 and "110105" not in ids(distinct) and ids(distinct).count("110101")==5)
+            repeated=test(rows[1:6])
+            matches=ids(repeated)
+            if repeated.returncode!=0 or "110105" not in matches:
+                print("Correlation diagnostic rule IDs: "+str(matches)+"; return="+str(repeated.returncode),file=sys.stderr)
+                print(repeated.stdout[-2500:],file=sys.stderr) # synthetic fixture only
+            check("same_principal_repeated_denial_correlation",repeated.returncode==0 and "110105" in matches and matches[0]=="110101")
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
     print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON decoder and rule correlation; stopped local runtime events; logtest only",

@@ -26,6 +26,7 @@
     <description>Agentic runtime operation awaiting independent approval</description>
   </rule>
   <rule id="110105" level="12" frequency="3" timeframe="60">
+    <if_sid>110101</if_sid>
     <if_matched_sid>110101</if_matched_sid>
     <same_field>principal</same_field>
     <description>Repeated authorization denials for the same Agentic principal</description>

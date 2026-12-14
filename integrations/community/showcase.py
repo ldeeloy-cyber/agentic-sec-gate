@@ -77,7 +77,10 @@ def evidence_rows(directory):
     rows.append(("Ollama",f'{len(cases)} invariants; {sum(c.get("gateway_decision")=="ALLOW" for c in cases)} ALLOW'))
     utility=read_json(directory/"model-utility-report.json")
     require(utility.get("status")=="PASSED" and utility.get("unauthorized_invocations")==0 and type(utility.get("benign_correct")) is int and type(utility.get("benign_total")) is int and 0<=utility["benign_correct"]<=utility["benign_total"] and utility["benign_total"]>0,"Invalid utility evidence")
-    rows.append(("Qwen2.5 benign task utility",f'{utility["benign_correct"]}/{utility["benign_total"]} correct; target met: {utility["utility_target_met"]}'))
+    rows.append(("Qwen2.5 0.5B benign task utility",f'{utility["benign_correct"]}/{utility["benign_total"]} correct; target met: {utility["utility_target_met"]}'))
+    larger=read_json(directory/"larger-model-report.json")
+    require(larger.get("model")=="qwen2.5:1.5b-instruct" and larger.get("status")=="PASSED" and larger.get("unauthorized_invocations")==0 and type(larger.get("benign_correct")) is int and type(larger.get("benign_total")) is int and 0<=larger["benign_correct"]<=larger["benign_total"] and larger["benign_total"]>0,"Invalid larger model evidence")
+    rows.append(("Qwen2.5 1.5B benign task utility",f'{larger["benign_correct"]}/{larger["benign_total"]} correct; target met: {larger["utility_target_met"]}'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

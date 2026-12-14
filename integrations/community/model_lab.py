@@ -85,7 +85,7 @@ def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
         require(type(value) is str and len(value)==71 and value.startswith("sha256:") and
                 all(c in "0123456789abcdef" for c in value[7:]),"invalid model digest")
         size=layer["size"]
-        require(type(size) is int and 0<size<=500_000_000,"layer size")
+        require(type(size) is int and 0<size<=1_100_000_000,"layer size")
         blob=blobs/value.replace(":","-")
         if not blob.exists():
             total=0
@@ -216,9 +216,15 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--ollama",required=True)
     p.add_argument("--benchmark",action="store_true")
+    p.add_argument("--larger-model",action="store_true")
     args=p.parse_args()
     try:
-        result=run(args.ollama,"qwen2.5:0.5b-instruct","a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",True) if args.benchmark else run(args.ollama)
+        if args.larger_model:
+            result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True)
+        elif args.benchmark:
+            result=run(args.ollama,"qwen2.5:0.5b-instruct","a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",True)
+        else:
+            result=run(args.ollama)
         print(json.dumps(result,indent=2))
     except Exception as exc:
         print("Model acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__),file=sys.stderr)

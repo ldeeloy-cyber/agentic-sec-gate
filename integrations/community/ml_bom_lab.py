@@ -15,7 +15,7 @@ def main():
     p.add_argument("--cdx",required=True)
     p.add_argument("--output",required=True,type=Path)
     args=p.parse_args()
-    reports=[read_json("model-report.json"),read_json("model-utility-report.json")]
+    reports=[read_json("model-report.json"),read_json("model-utility-report.json"),read_json("larger-model-report.json")]
     require(all(r.get("status")=="PASSED" and r["inventory"]["model"]==r["model"] and
                 r["inventory"]["manifest_sha256"]==r["manifest_sha256"] for r in reports),"Invalid model evidence")
     bom=build_bom([r["inventory"] for r in reports])
@@ -25,7 +25,7 @@ def main():
                            "--input-version","v1_6","--fail-on-errors"],capture_output=True,timeout=30)
     require(result.returncode==0,"CycloneDX schema validation failed")
     counts={kind:sum(x["type"]==kind for x in bom["components"]) for kind in ("machine-learning-model","file","data")}
-    require(counts["machine-learning-model"]==2 and counts["data"]==2,"Missing model or dataset")
+    require(counts["machine-learning-model"]==3 and counts["data"]==2,"Missing model or dataset")
     print(json.dumps({"status":"PASSED","scope":"observed evaluation model artifacts; not upstream training provenance",
                       "checks":["verified_model_inventory","evaluation_dataset_inventory","cyclonedx_schema"],
                       "total":3,"components":counts},indent=2))

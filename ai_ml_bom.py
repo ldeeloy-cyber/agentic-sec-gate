@@ -33,7 +33,7 @@ def observed_inventory(model,manifest_bytes,manifest_digest,cases):
         for x in layers:
             d=x["digest"]
             require(type(d) is str and d.startswith("sha256:"),"Unsupported layer digest")
-            require(type(x["size"]) is int and 0<x["size"]<=500_000_000,"Invalid layer size")
+            require(type(x["size"]) is int and 0<x["size"]<=1_100_000_000,"Invalid layer size")
             require(type(x["mediaType"]) is str and 0<len(x["mediaType"])<=160,"Invalid layer type")
             out.append({"sha256":digest(d[7:]),"size":x["size"],"media_type":x["mediaType"]})
         return {"model":model,"manifest_sha256":manifest_digest,"layers":out,
@@ -79,7 +79,7 @@ def build_bom(inventories):
         for layer in inv["layers"]:
             fields(layer,{"sha256","size","media_type"})
             sha_layer=digest(layer["sha256"]);ref="layer:"+sha_layer
-            require(type(layer["size"]) is int and 0<layer["size"]<=500_000_000,"Invalid layer size")
+            require(type(layer["size"]) is int and 0<layer["size"]<=1_100_000_000,"Invalid layer size")
             require(type(layer["media_type"]) is str and 0<len(layer["media_type"])<=160,"Invalid media type")
             add({"type":"file","bom-ref":ref,"name":"Verified model content layer","hashes":hashes(sha_layer),
                  "properties":props(size_bytes=layer["size"],media_type=layer["media_type"],verification="sha256-observed")})
