@@ -39,7 +39,7 @@ def setup(root,opa,base,cert,key,check):
     psql=shutil.which("psql")
     need(bool(psql),"psql client unavailable")
     name="agentic-pg-"+secrets.token_hex(6)
-    admin_pw,worker_pw,reviewer_pw=[secrets.token_hex(24) for _ in range(3)]
+    admin_pw,worker_pw,reviewer_pw,auditor_pw=[secrets.token_hex(24) for _ in range(4)]
     envfile=work/"db.env"
     envfile.write_text("POSTGRES_PASSWORD="+admin_pw+"\nPOSTGRES_HOST_AUTH_METHOD=scram-sha-256\n")
     envfile.chmod(0o600)
@@ -75,6 +75,7 @@ def setup(root,opa,base,cert,key,check):
         admin_env=db_env("postgres",admin_pw)
         worker_env=db_env("agentic_worker",worker_pw)
         reviewer_env=db_env("agentic_reviewer",reviewer_pw)
+        auditor_env=db_env("agentic_auditor",auditor_pw)
         def query(sql,env=admin_env):
             return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],input=sql,
                            env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2",**env})
@@ -86,7 +87,7 @@ def setup(root,opa,base,cert,key,check):
             time.sleep(.25)
         else:
             raise GateError("PostgreSQL not ready")
-        query("CREATE ROLE agentic_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"'; CREATE ROLE agentic_reviewer LOGIN PASSWORD '"+reviewer_pw+"';")
+        query("CREATE ROLE agentic_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"'; CREATE ROLE agentic_reviewer LOGIN PASSWORD '"+reviewer_pw+"'; CREATE ROLE agentic_auditor LOGIN PASSWORD '"+auditor_pw+"';")
         query((ROOT/"integrations/enterprise/schema.sql").read_text())
         check("database_verified_tls",query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid();")=="t")
         check("database_schema_non_superuser",query("SELECT NOT rolsuper FROM pg_roles WHERE rolname='agentic_owner';")=="t")
@@ -103,7 +104,7 @@ def setup(root,opa,base,cert,key,check):
         else:
             raise GateError("Worker can approve")
         try:
-            query("SELECT agentic.claim('"+("a"*64)+"','"+("b"*64)+"','"+("c"*64)+"','"+("d"*64)+"');",reviewer_env)
+            query("SELECT agentic.claim('"+("a"*64)+"','"+("b"*64)+"','"+("c"*64)+"','"+("d"*64)+"',false);",reviewer_env)
         except GateError:
             check("reviewer_cannot_claim",True)
         else:
@@ -180,6 +181,7 @@ def setup(root,opa,base,cert,key,check):
                      "database":{"psql":psql,"env":db},"listen":["127.0.0.1",listen],
                      "cert":str(cert),"key":str(key),"peer_ca":str(peer_ca),"peer_pins":{k:pins[k] for k in ("spire","keycloak")}}
                 if review:
+                    del cfg["database"]
                     cfg["reviewer_pin"]=pins["reviewer"]
                     cfg["reviewer_database"]={"psql":psql,"env":reviewer_env}
                 path=work/(label+".json");path.write_text(json.dumps(cfg));path.chmod(0o600)
@@ -201,6 +203,7 @@ def setup(root,opa,base,cert,key,check):
                     b=lambda value:b_service.post("/invoke",value)
                     gid=grant(principal)
                     payment={"tool":"payment","args":{"account":"alpha","amount":25}}
+                    record("misissued_unreviewed_payment_denied",a(request(grant(principal,payment),proposal=payment))["status"]=="DENY")
                     pgid=grant(principal,payment,review=True)
                     payload={"grant":pgid,"principal":principal,"proposal":payment}
                     record("unapproved_payment_denied",a(request(pgid,proposal=payment))["status"]=="DENY" and state(pgid)=="PENDING")
@@ -213,6 +216,16 @@ def setup(root,opa,base,cert,key,check):
                         results=[pool.submit(x,request(pgid,proposal=payment)) for x in (a,b)]
                         decisions=sorted(x.result()["status"] for x in results)
                     record("approved_simulation_once",decisions==["ALLOW","DENY"] and state(pgid)=="COMPLETE")
+                    audit=query("SELECT string_agg(event_type||\':\'||database_actor,\',\' ORDER BY event_id) FROM agentic.events WHERE grant_id=\'"+pgid+"\';",auditor_env)
+                    record("durable_audit_order",audit=="ISSUED:postgres,APPROVED:agentic_reviewer,CLAIMED:agentic_worker,COMPLETE:agentic_worker")
+                    for role_env in (worker_env,reviewer_env,auditor_env):
+                        try:
+                            query("DELETE FROM agentic.events WHERE grant_id=\'"+pgid+"\';",role_env)
+                        except GateError:
+                            pass
+                        else:
+                            raise GateError("Audit deletion accepted")
+                    record("audit_mutation_denied",True)
                     try:
                         JsonTLS(url,str(cert)).post("/invoke",request(gid))
                     except (OSError,URLError):

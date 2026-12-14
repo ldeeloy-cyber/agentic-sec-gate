@@ -17,7 +17,7 @@ class EnterpriseTests(unittest.TestCase):
 
     def test_success_and_order(self):
         self.assertEqual(self.g.dispatch(R,"b"*64)["status"],"ALLOW")
-        nonce=self.l.claim.call_args.args[-1]
+        nonce=self.l.claim.call_args.args[-2]
         self.l.complete.assert_called_once_with(R["grant"],nonce)
 
     def test_local_floor(self):
@@ -115,3 +115,25 @@ class EnterpriseTests(unittest.TestCase):
         self.assertEqual(g.review(payload,"d"*64)["status"],"DENY")
         self.assertEqual(g.dispatch({**R,"proposal":payment},"b"*64)["result"],{"simulation":True,"amount":25})
         self.assertEqual(g.dispatch({**R,"proposal":{"tool":"payment","args":{"account":"alpha","amount":True}}},"b"*64)["status"],"DENY")
+
+    def test_sensitive_requires_review_in_database(self):
+        payment={"tool":"payment","args":{"account":"alpha","amount":25}}
+        self.l.claim.return_value=False
+        self.assertEqual(self.g.dispatch({**R,"proposal":payment},"b"*64)["status"],"DENY")
+        self.assertIs(self.l.claim.call_args.args[-1],True)
+        self.l.complete.assert_not_called()
+
+    def test_review_service_cannot_execute(self):
+        g=FederatedRuntime(self.b,self.p,None,{"spire":"b"*64,"keycloak":"c"*64},"d"*64,Mock())
+        self.assertEqual(g.dispatch(R,"b"*64)["status"],"DENY")
+
+    def test_review_invalid_fields_and_dependency_errors(self):
+        payment={"tool":"payment","args":{"account":"alpha","amount":25}}
+        review=Mock()
+        g=FederatedRuntime(self.b,self.p,None,{"spire":"b"*64,"keycloak":"c"*64},"d"*64,review)
+        payload={"grant":"a"*64,"principal":"spire-finance","proposal":payment}
+        for value in ({}, {**payload,"principal":"unknown"}, {**payload,"proposal":P}):
+            self.assertEqual(g.review(value,"d"*64)["status"],"ERROR")
+        self.p.allow.return_value=False
+        self.assertEqual(g.review(payload,"d"*64)["status"],"DENY")
+        review.approve.assert_not_called()

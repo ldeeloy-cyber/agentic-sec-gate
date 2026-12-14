@@ -107,9 +107,10 @@ class PostgresLedger:
         require(p.returncode==0 and p.stdout.strip() in ("t","f"),"Ledger unavailable")
         return p.stdout.strip()=="t"
 
-    def claim(self,grant,principal,proposal,nonce):
+    def claim(self,grant,principal,proposal,nonce,requires_review=False):
         values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal),hexvalue(nonce)]
-        return self._query("SELECT agentic.claim("+",".join("'"+v+"'" for v in values)+");")
+        require(type(requires_review) is bool,"Invalid review requirement")
+        return self._query("SELECT agentic.claim("+",".join("'"+v+"'" for v in values)+","+str(requires_review).lower()+");")
 
     def approve(self,grant,principal,proposal):
         values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal)]
@@ -176,7 +177,9 @@ class FederatedRuntime:
             if not self.pdp.allow(principal,proposal):
                 return {"status":"DENY","reason":"external_policy"}
             nonce=secrets.token_hex(32)
-            if not self.ledger.claim(grant,principal,proposal,nonce):
+            if self.ledger is None:
+                return {"status":"DENY","reason":"review_only_service"}
+            if not self.ledger.claim(grant,principal,proposal,nonce,is_sensitive):
                 return {"status":"DENY","reason":"grant_unavailable"}
             # Only a deterministic synthetic read. No real or irreversible side effects.
             result={"simulation":True,"amount":proposal["args"]["amount"]} if is_sensitive else {"synthetic_balance":1000}
@@ -240,13 +243,14 @@ def main():
     try:
         require(os.geteuid()!=0,"Use dedicated non-root account")
         cfg=read_json(a.config)
-        fields(cfg,{"broker","pdp","database","listen","cert","key","peer_ca","peer_pins"}, {"reviewer_pin","reviewer_database"})
+        fields(cfg,{"broker","pdp","listen","cert","key","peer_ca","peer_pins"}, {"database","reviewer_pin","reviewer_database"})
         require(("reviewer_pin" in cfg)==("reviewer_database" in cfg),"Incomplete reviewer configuration")
         review=cfg.get("reviewer_database")
-        b=cfg["broker"]; d=cfg["pdp"]; db=cfg["database"]
+        require(("database" in cfg) != (review is not None),"Configure exactly one execution or reviewer database")
+        b=cfg["broker"]; d=cfg["pdp"]; db=cfg.get("database")
         runtime=FederatedRuntime(Broker(JsonTLS(b["base"],b["ca"])),
                                  PDP(JsonTLS(d["base"],d["ca"],d["cert"],d["key"])),
-                                 PostgresLedger(db["psql"],db["env"]),cfg["peer_pins"],
+                                 PostgresLedger(db["psql"],db["env"]) if db else None,cfg["peer_pins"],
                                  cfg.get("reviewer_pin"),PostgresLedger(review["psql"],review["env"]) if review else None)
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
