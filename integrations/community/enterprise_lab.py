@@ -29,7 +29,8 @@ PROPOSAL={"tool":"balance","args":{"account":"alpha"}}
 
 def command(args,**kw):
     p=subprocess.run([str(x) for x in args],capture_output=True,text=True,timeout=kw.pop("timeout",30),**kw)
-    need(p.returncode==0,"Enterprise lab command failed: "+str(args[0]))
+    code=re.search(r"(?:ERROR|FATAL):\s+([0-9A-Z]{5}):",p.stderr)
+    need(p.returncode==0,"Enterprise lab command failed: "+str(args[0])+(" SQLSTATE "+code.group(1) if code else ""))
     return p.stdout.strip()
 
 
@@ -45,6 +46,10 @@ def setup(root,opa,base,cert,key,check):
     envfile.chmod(0o600)
     command(["docker","pull",IMAGE],timeout=240)
     try:
+        db_cert,db_key=work/"database.pem",work/"database.key"
+        command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=agentic-db",
+                 "-addext","subjectAltName=IP:127.0.0.1","-keyout",db_key,"-out",db_cert])
+        db_key.chmod(0o600)
         # Copy disposable server certificate into the image filesystem before startup.
         command(["docker","create","--name",name,"-p","127.0.0.1::5432","--env-file",envfile,
                  IMAGE,"postgres","-c","ssl=on","-c","ssl_cert_file=/tmp/agentic-db.crt",
@@ -56,7 +61,7 @@ def setup(root,opa,base,cert,key,check):
                      "-c","id -u postgres; id -g postgres"]).splitlines()
         buf=io.BytesIO()
         with tarfile.open(fileobj=buf,mode="w") as archive:
-            for src,dst,mode in ((cert,"agentic-db.crt",0o644),(key,"agentic-db.key",0o600)):
+            for src,dst,mode in ((db_cert,"agentic-db.crt",0o644),(db_key,"agentic-db.key",0o600)):
                 raw=Path(src).read_bytes()
                 info=tarfile.TarInfo(dst);info.size=len(raw);info.mode=mode
                 info.uid=int(ids[0]);info.gid=int(ids[1]);archive.addfile(info,io.BytesIO(raw))
@@ -71,14 +76,14 @@ def setup(root,opa,base,cert,key,check):
             pgpass.write_text("127.0.0.1:"+dbport+":postgres:"+user+":"+password+"\n")
             pgpass.chmod(0o600)
             return {"PGHOST":"127.0.0.1","PGPORT":dbport,"PGDATABASE":"postgres",
-                    "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(cert)}
+                    "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(db_cert)}
         admin_env=db_env("postgres",admin_pw)
         worker_env=db_env("agentic_worker",worker_pw)
         reviewer_env=db_env("agentic_reviewer",reviewer_pw)
         auditor_env=db_env("agentic_auditor",auditor_pw)
         def query(sql,env=admin_env):
-            return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],input=sql,
-                           env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2",**env})
+            return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1","-v","VERBOSITY=sqlstate"],input=sql,
+                           env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2","PGGSSENCMODE":"disable",**env})
         for _ in range(80):
             try:
                 if query("SELECT 1;")=="1":break
@@ -87,12 +92,24 @@ def setup(root,opa,base,cert,key,check):
             time.sleep(.25)
         else:
             raise GateError("PostgreSQL not ready")
+        # Server refuses plaintext TCP even if a different client bypasses libpq settings.
+        command(["docker","exec","-u","postgres",name,"sh","-c",
+                 'set -eu; { printf "%s\n" "hostnossl all all all reject"; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.new"; mv "$PGDATA/pg_hba.new" "$PGDATA/pg_hba.conf"'])
+        need(query("SELECT pg_reload_conf();")=="t","Database HBA reload")
+        for _ in range(20):
+            try:
+                query("SELECT 1;",{**admin_env,"PGSSLMODE":"disable"})
+            except GateError:
+                check("database_plaintext_denied",True);break
+            time.sleep(.25)
+        else:
+            raise GateError("Plaintext DB connection accepted")
         query("CREATE ROLE agentic_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"'; CREATE ROLE agentic_reviewer LOGIN PASSWORD '"+reviewer_pw+"'; CREATE ROLE agentic_auditor LOGIN PASSWORD '"+auditor_pw+"';")
         query((ROOT/"integrations/enterprise/schema.sql").read_text())
         check("database_verified_tls",query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid();")=="t")
         check("database_schema_non_superuser",query("SELECT NOT rolsuper FROM pg_roles WHERE rolname='agentic_owner';")=="t")
         try:
-            query("SELECT 1;",{**worker_env,"PGSSLROOTCERT":"/nonexistent-ca.pem"})
+            query("SELECT 1;",{**worker_env,"PGSSLROOTCERT":str(cert)})
         except GateError:
             check("database_untrusted_ca_denied",True)
         else:

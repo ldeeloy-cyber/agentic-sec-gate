@@ -98,7 +98,7 @@ class PostgresLedger:
                 "Verified PostgreSQL TLS required")
         require(all(env.get(k) for k in ("PGHOST","PGPORT","PGDATABASE","PGUSER","PGPASSFILE")),
                 "Incomplete DB configuration")
-        self.env={"PATH":os.defpath,"LC_ALL":"C","PGCONNECT_TIMEOUT":"3",
+        self.env={"PATH":os.defpath,"LC_ALL":"C","PGCONNECT_TIMEOUT":"3","PGGSSENCMODE":"disable",
                   "PGOPTIONS":"-c statement_timeout=4000 -c lock_timeout=3000",**env}
 
     def _query(self,sql):

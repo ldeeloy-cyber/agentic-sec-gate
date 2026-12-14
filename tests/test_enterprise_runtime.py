@@ -137,3 +137,81 @@ class EnterpriseTests(unittest.TestCase):
         self.p.allow.return_value=False
         self.assertEqual(g.review(payload,"d"*64)["status"],"DENY")
         review.approve.assert_not_called()
+
+    def test_transport_requires_explicit_tls_client_pair(self):
+        from enterprise_runtime import JsonTLS
+        with self.assertRaises(GateError):
+            JsonTLS("https://127.0.0.1",None,"/tmp/cert.pem",None)
+
+    def test_transport_strict_json_and_response_limit(self):
+        from enterprise_runtime import JsonTLS
+        from unittest.mock import patch,MagicMock
+        transport=JsonTLS("https://127.0.0.1",None)
+        with patch.object(transport.opener,"open") as opener:
+            response=MagicMock()
+            opener.return_value.__enter__.return_value=response
+            response.read.return_value=b'{"result":true}'
+            self.assertEqual(transport.post("/v1/test",{"input":"synthetic"}),{"result":True})
+            req=opener.call_args.args[0]
+            self.assertEqual(req.get_method(),"POST")
+            self.assertEqual(req.full_url,"https://127.0.0.1/v1/test")
+            response.read.return_value=b""
+            self.assertEqual(transport.post("/v1/test",{}),{})
+            for raw in (b"x"*65537,b'{"a":1,"a":2}'):
+                response.read.return_value=raw
+                with self.assertRaises(GateError):
+                    transport.post("/v1/test",{})
+
+    def test_handler_accepts_valid_frame_and_rejects_ambiguous_input(self):
+        from enterprise_runtime import Handler
+        from unittest.mock import MagicMock
+        from email.message import Message
+        import io,hashlib,json
+        for path,raw,expected in (
+            ("/invoke",b'{"a":1}',"ALLOW"),
+            ("/review",b'{"a":1}',"APPROVED"),
+            ("/other",b'{}',"DENY"),
+            ("/invoke",b'{"a":1,"a":2}',"DENY"),
+        ):
+            h=Handler.__new__(Handler)
+            h.path=path;h.connection=MagicMock();h.connection.getpeercert.return_value=b"synthetic"
+            h.headers=Message();h.headers["Content-Type"]="application/json";h.headers["Content-Length"]=str(len(raw))
+            h.rfile=io.BytesIO(raw);h.wfile=io.BytesIO();h.server=MagicMock()
+            h.send_response=Mock();h.send_header=Mock();h.end_headers=Mock()
+            h.server.runtime.dispatch.return_value={"status":"ALLOW"}
+            h.server.runtime.review.return_value={"status":"APPROVED"}
+            h.do_POST()
+            self.assertEqual(json.loads(h.wfile.getvalue())["status"],expected)
+            if expected=="ALLOW":
+                h.server.runtime.dispatch.assert_called_once_with({"a":1},hashlib.sha256(b"synthetic").hexdigest())
+            elif expected=="DENY":
+                h.server.runtime.dispatch.assert_not_called()
+                h.server.runtime.review.assert_not_called()
+
+    def test_handler_rejects_duplicate_lengths_and_transfer_encoding(self):
+        from enterprise_runtime import Handler
+        from unittest.mock import MagicMock
+        from email.message import Message
+        import io,json
+        for header,value in (("Content-Length","2"),("Transfer-Encoding","chunked")):
+            h=Handler.__new__(Handler)
+            h.path="/invoke";h.connection=MagicMock()
+            h.headers=Message();h.headers["Content-Type"]="application/json";h.headers["Content-Length"]="2"
+            h.headers[header]=value;h.rfile=io.BytesIO(b"{}");h.wfile=io.BytesIO();h.server=MagicMock()
+            h.send_response=Mock();h.send_header=Mock();h.end_headers=Mock()
+            h.do_POST()
+            self.assertEqual(json.loads(h.wfile.getvalue())["status"],"DENY")
+            h.server.runtime.dispatch.assert_not_called()
+
+    def test_service_invalid_config_denied(self):
+        from enterprise_runtime import main
+        from unittest.mock import patch
+        with patch("sys.argv",["runtime","--config","synthetic"]),patch("enterprise_runtime.os.geteuid",return_value=1234),patch("enterprise_runtime.read_json",return_value={}):
+            self.assertEqual(main(),2)
+
+    def test_approve_sql_response(self):
+        from unittest.mock import patch
+        ledger=PostgresLedger("/usr/bin/false",DB)
+        with patch.object(ledger,"_query",return_value=True) as q:
+            self.assertTrue(ledger.approve("a"*64,"spire-finance",P))
+            self.assertTrue(q.call_args.args[0].startswith("SELECT agentic.approve("))
