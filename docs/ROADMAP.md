@@ -41,3 +41,45 @@ RC4 extended community lab: SPIRE/Keycloak federation (15 actual cases passed in
 
 ## 2026-12-14 — release candidate acceptance matrix
 Previous exact head aed18ce passed run #90: 168 tests, 89% measured coverage, 11 required checks, 60 community scenarios, including distributed SPIRE/Keycloak, mTLS, PostgreSQL claim concurrency and Promptfoo 12 fixed proposals. Current candidate adds verified DB TLS, separate reviewer service/role, non-superuser schema owner and transactional audit events. Acceptance requires successful exact-head CI with plaintext and wrong CA denial, review bypass and replay denial, positive synthetic review, one-use execution, audit sequence and mutation denial. No real payment, human MFA, immutable external audit or production availability asserted. Remaining release gates: independent reviewer/workflow authority and dependency review; main SARIF and provenance; model utility >=80% and independent adaptive evaluation (Garak/PyRIT); full cross-module JS/TS and independently labeled corpus; AI/ML-BOM model/data provenance; external SIEM and immutable retention; production service identities, network/egress boundaries, rotation, systemd/K3s/HA and recovery; dashboard OIDC and durable multi-tenant deployment. Scope of lab acceptance is not equivalent to production.
+
+
+## 2026-12-14 — 24-item macro acceptance tracker
+
+The count denotes bounded reference/lab acceptance, not production certification. Evidence belongs to the named run/commit, never implicitly to later commits. PR #19 remains draft until all applicable checks and independent review pass.
+
+| # | Delivery | Status | Acceptance boundary |
+|---|---|---|---|
+| 1 | Governance and rulesets | Validated | Existing protected main and 11 bound checks; independent workflow authority still required for production |
+| 2 | AI-SAST | Validated | Reference rules and tests |
+| 3 | OWASP LLM | Validated | Reference controls mapped to ten categories, not certification |
+| 4 | OWASP Agentic | Validated | Ten-category mapping, not certification |
+| 5 | NHI Guardian | Validated | Reference inventory and risk |
+| 6 | MCP Trust Registry | Validated | Reference approval/drift |
+| 7 | Local Linux runtime | Validated | Actual UID boundary |
+| 8 | OpenBao, Vault, Conjur | Validated | Isolated integration labs |
+| 9 | SPIRE and Keycloak | Validated | Isolated workload federation |
+| 10 | OpenTelemetry | Validated | mTLS collector lab |
+| 11 | Security Command Center | Validated | Evidence-based reference dashboard |
+| 12 | Qdrant RAG | Validated | Tenant and integrity lab |
+| 13 | Task-bound authorization | Validated | Exact operation binding |
+| 14 | Semgrep CE JS/TS | Validated | Reference taint rules |
+| 15 | Model utility | Validated | Run 49418364595: 6/6 original and 5/6 additional legitimate cases, zero unauthorized invocations; project-authored small corpora |
+| 16 | Promptfoo, Garak, PyRIT | Partial | Promptfoo fixed-proposal engine verified; Garak/PyRIT adaptive real-model execution and independent corpus pending |
+| 17 | Federated runtime | Validated | Real SPIRE/Keycloak JWT, mTLS, OPA and DB synthetic operations |
+| 18 | Wazuh SIEM | Partial | Run 49418457483: 10/10 real logtest checks including correlation; live local logcollector extension awaiting exact-head acceptance; remote ingestion/indexing and retention not qualified |
+| 19 | JS/TS interprocedural | Validated | Run 49417467784: 6/6 bounded compiler-based cross-module fixture checks; full semantics and independent corpus not asserted |
+| 20 | AI/ML-BOM | Partial | Run 49418364595: CycloneDX validated 3 observed models, 16 files, 3 evaluation datasets; upstream training data and signed publisher provenance remain unverified |
+| 21 | PostgreSQL distributed enforcement | Validated | Real one-use claims, reviewer separation and audit transitions in lab |
+| 22 | Kubernetes/K3s and HA | Partial | Restricted two-replica single-node local-UID lab implemented; exact acceptance, shared federated state and multi-node failure recovery pending |
+| 23 | systemd | Validated | Run 49416944873: 10/10 shipped local runtime unit checks; federated target service qualification remains separate |
+| 24 | Independent review and stable release | Pending | Independent human reviewer, exact-head full CI, independent workflow authority, release and main provenance |
+
+Checkpoint: **19/24 validated at reference/lab scope, 4 partial, 1 pending**. This count is intentionally conservative while new acceptance jobs run. Earlier full green run: 49416944873 (systemd included). Do not treat individual successful jobs in later red or unfinished runs as a green release. Main remains unchanged.
+
+### Owner/reviewer acceptance requirements
+
+- Appoint an independent reviewer with repository access. Require approval of the exact final head, dismiss stale approvals and prevent author self-approval/bypass. Keep existing checks mandatory. Do not merge the draft or weaken checks to complete the count.
+- Establish independently controlled CI policy if available (organization-level required workflow with protected source), or document the limitation explicitly. The PR's own workflow is not its own independent assurance.
+- Authorize an isolated target pilot for multi-node federated-runtime recovery, workload identity rotation, SIEM remote ingestion/retention and reviewer OIDC/MFA; synthetic data only.
+- Obtain actual upstream publisher signatures and documented training-data pedigree from model suppliers where available. Record unavailable attestations as gaps, not as verified.
+- Complete three independent review passes (functional, adversarial, operations); verify main SARIF and wheel attestation on the merged SHA before stable release.
