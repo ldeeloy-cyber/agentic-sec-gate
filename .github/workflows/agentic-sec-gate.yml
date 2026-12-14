@@ -78,10 +78,16 @@ jobs:
         run: |
           sudo "$(command -v python)" tests/runtime_os_integration.py > runtime-os-report.json
           cat runtime-os-report.json
+      - name: Actual systemd sandbox acceptance on disposable hosted VM
+        run: |
+          sudo "$(command -v python)" tests/systemd_integration.py --disposable-host > systemd-report.json
+          cat systemd-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runtime-os-evidence
-          path: runtime-os-report.json
+          path: |
+            runtime-os-report.json
+            systemd-report.json
           if-no-files-found: error
   community-integrations:
     runs-on: ubuntu-latest

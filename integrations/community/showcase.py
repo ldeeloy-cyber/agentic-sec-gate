@@ -59,6 +59,7 @@ def evidence_rows(directory):
                        ("semgrep-report.json","Semgrep CE JS/TS"),
                        ("promptfoo-report.json","Promptfoo external evaluation"),
                        ("ml-bom-report.json","Observed CycloneDX AI/ML-BOM"),
+                       ("systemd-report.json","Linux systemd sandbox"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)
         checks=data.get("checks")
