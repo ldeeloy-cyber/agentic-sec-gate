@@ -24,7 +24,7 @@ BASE="python@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fe
 def command(args,timeout=60,check=True,**kw):
     p=subprocess.run([str(x) for x in args],capture_output=True,text=True,timeout=timeout,**kw)
     if check and p.returncode:
-        raise RuntimeError(str(args[0])+" failed: "+p.stderr[-800:])
+        raise RuntimeError(" ".join(str(x) for x in args[:6])+" failed: "+(p.stdout+"\n"+p.stderr)[-1000:])
     return p
 
 
@@ -73,6 +73,8 @@ def main():
             else: raise RuntimeError("K3s node registration timeout")
             kub("wait","--for=condition=Ready","node/agentic-lab-node","--timeout=180s",timeout=190)
             need("real_k3s_node_ready",True)
+            kub("-n","kube-system","rollout","status","deployment/local-path-provisioner","--timeout=180s",timeout=190)
+            need("local_path_provisioner_ready",True)
             command([binary,"ctr","images","import",archive],timeout=120)
             kub("apply","-f",HERE/"workloads.json")
             n=lambda *args,**kw:kub("-n","agentic-lab",*args,**kw)
@@ -122,6 +124,15 @@ def main():
             need("independent_replica_still_available",request("runtime-1","agent",balance)=="ALLOW")
             print(json.dumps({"status":"PASSED","scope":"single-node real K3s local runtime, restricted pods, network policy, per-replica PVC recovery",
                               "checks":checks,"total":len(checks),"limitations":"No shared authorization state, multi-node failover or federated runtime HA."},indent=2))
+        except Exception:
+            # Bounded diagnostics from disposable synthetic infrastructure only.
+            if kubeconfig.exists():
+                for args in (("get","pods","-A","-o","wide"),("-n","agentic-lab","get","pvc"),("-n","agentic-lab","get","events","--sort-by=.lastTimestamp"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--tail=25"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--previous","--tail=25")):
+                    try:
+                        diagnostic=command([binary,"kubectl","--kubeconfig",kubeconfig,*args],check=False,timeout=12)
+                        print(("K3s diagnostic "+str(args)+":\n"+diagnostic.stdout+"\n"+diagnostic.stderr)[-4000:],file=sys.stderr)
+                    except Exception: pass
+            raise
         finally:
             # Disposable hosted VM only. Namespace and PVCs are lab-owned.
             if kubeconfig.exists():
