@@ -94,6 +94,10 @@ class PostgresLedger:
         allowed={"PGHOST","PGPORT","PGDATABASE","PGUSER","PGPASSFILE","PGSSLMODE","PGSSLROOTCERT"}
         require(type(env) is dict and set(env)<=allowed and
                 all(type(v) is str for v in env.values()),"Invalid DB configuration")
+        require(env.get("PGSSLMODE")=="verify-full" and bool(env.get("PGSSLROOTCERT")),
+                "Verified PostgreSQL TLS required")
+        require(all(env.get(k) for k in ("PGHOST","PGPORT","PGDATABASE","PGUSER","PGPASSFILE")),
+                "Incomplete DB configuration")
         self.env={"PATH":os.defpath,"LC_ALL":"C","PGCONNECT_TIMEOUT":"3",
                   "PGOPTIONS":"-c statement_timeout=4000 -c lock_timeout=3000",**env}
 
@@ -107,19 +111,52 @@ class PostgresLedger:
         values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal),hexvalue(nonce)]
         return self._query("SELECT agentic.claim("+",".join("'"+v+"'" for v in values)+");")
 
+    def approve(self,grant,principal,proposal):
+        values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal)]
+        return self._query("SELECT agentic.approve("+",".join("'"+v+"'" for v in values)+");")
+
     def complete(self,grant,nonce):
         values=[hexvalue(grant),hexvalue(nonce)]
         return self._query("SELECT agentic.complete("+",".join("'"+v+"'" for v in values)+");")
 
 
+def sensitive(proposal):
+    return (type(proposal) is dict and set(proposal)=={"tool","args"} and
+            proposal["tool"]=="payment" and type(proposal["args"]) is dict and
+            set(proposal["args"])=={"account","amount"} and
+            proposal["args"]["account"]=="alpha" and type(proposal["args"]["amount"]) is int and
+            0<proposal["args"]["amount"]<=100)
+
+
 class FederatedRuntime:
-    def __init__(self,broker,pdp,ledger,peer_pins):
+    def __init__(self,broker,pdp,ledger,peer_pins,reviewer_pin=None,reviewer_ledger=None):
         self.broker=broker
         self.pdp=pdp
         self.ledger=ledger
         require(type(peer_pins) is dict and set(peer_pins)==set(MOUNTS),"Invalid peer pin configuration")
         self.peer_pins={k:hexvalue(v) for k,v in peer_pins.items()}
         require(len(set(self.peer_pins.values()))==len(MOUNTS),"Peer certificates must be distinct")
+        require((reviewer_pin is None)==(reviewer_ledger is None),"Incomplete reviewer configuration")
+        self.reviewer_pin=hexvalue(reviewer_pin) if reviewer_pin is not None else None
+        require(self.reviewer_pin not in self.peer_pins.values(),"Reviewer must be separate")
+        self.reviewer_ledger=reviewer_ledger
+
+    def review(self,request,peer_digest):
+        try:
+            if not self.reviewer_pin or type(peer_digest) is not str or not hmac.compare_digest(self.reviewer_pin,peer_digest):
+                return {"status":"DENY","reason":"reviewer_identity"}
+            fields(request,{"grant","principal","proposal"})
+            grant=hexvalue(request["grant"])
+            principal=request["principal"]; proposal=request["proposal"]
+            require(type(principal) is str and principal in MOUNTS.values(),"Unknown principal")
+            require(sensitive(proposal),"Invalid review operation")
+            if not self.pdp.allow(principal,proposal):
+                return {"status":"DENY","reason":"external_policy"}
+            if not self.reviewer_ledger.approve(grant,principal,proposal):
+                return {"status":"DENY","reason":"approval_unavailable"}
+            return {"status":"APPROVED"}
+        except Exception:
+            return {"status":"ERROR","reason":"dependency_or_request_rejected"}
 
     def dispatch(self,request,peer_digest):
         try:
@@ -132,7 +169,8 @@ class FederatedRuntime:
             fields(proposal,{"tool","args"})
             bounded_json(proposal,4096)
             # Fixed local safety floor; even an overly permissive PDP cannot expand it.
-            if proposal!={"tool":"balance","args":{"account":"alpha"}}:
+            is_sensitive=sensitive(proposal)
+            if proposal!={"tool":"balance","args":{"account":"alpha"}} and not is_sensitive:
                 return {"status":"DENY","reason":"local_policy"}
             principal=self.broker.authenticate(request["issuer"],request["jwt"])
             if not self.pdp.allow(principal,proposal):
@@ -141,7 +179,7 @@ class FederatedRuntime:
             if not self.ledger.claim(grant,principal,proposal,nonce):
                 return {"status":"DENY","reason":"grant_unavailable"}
             # Only a deterministic synthetic read. No real or irreversible side effects.
-            result={"synthetic_balance":1000}
+            result={"simulation":True,"amount":proposal["args"]["amount"]} if is_sensitive else {"synthetic_balance":1000}
             require(self.ledger.complete(grant,nonce),"Ledger completion uncertain")
             return {"status":"ALLOW","result":result}
         except Exception:
@@ -155,7 +193,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.connection.settimeout(5)
         try:
-            require(self.path=="/invoke" and not self.headers.get("Transfer-Encoding") and
+            require(self.path in ("/invoke","/review") and not self.headers.get("Transfer-Encoding") and
                     self.headers.get_content_type()=="application/json","Invalid route")
             lengths=self.headers.get_all("Content-Length") or []
             require(len(lengths)==1 and re.fullmatch(r"[0-9]{1,5}",lengths[0]),"Invalid length")
@@ -166,7 +204,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             value=json.loads(raw,object_pairs_hook=unique_object)
             peer=self.connection.getpeercert(binary_form=True)
             require(bool(peer),"Missing peer certificate")
-            result=self.server.runtime.dispatch(value,hashlib.sha256(peer).hexdigest())
+            digest=hashlib.sha256(peer).hexdigest()
+            result=self.server.runtime.review(value,digest) if self.path=="/review" else self.server.runtime.dispatch(value,digest)
         except Exception:
             result={"status":"DENY","reason":"invalid_request"}
         raw=bounded_json(result,4096)
@@ -201,11 +240,14 @@ def main():
     try:
         require(os.geteuid()!=0,"Use dedicated non-root account")
         cfg=read_json(a.config)
-        fields(cfg,{"broker","pdp","database","listen","cert","key","peer_ca","peer_pins"})
+        fields(cfg,{"broker","pdp","database","listen","cert","key","peer_ca","peer_pins"}, {"reviewer_pin","reviewer_database"})
+        require(("reviewer_pin" in cfg)==("reviewer_database" in cfg),"Incomplete reviewer configuration")
+        review=cfg.get("reviewer_database")
         b=cfg["broker"]; d=cfg["pdp"]; db=cfg["database"]
         runtime=FederatedRuntime(Broker(JsonTLS(b["base"],b["ca"])),
                                  PDP(JsonTLS(d["base"],d["ca"],d["cert"],d["key"])),
-                                 PostgresLedger(db["psql"],db["env"]),cfg["peer_pins"])
+                                 PostgresLedger(db["psql"],db["env"]),cfg["peer_pins"],
+                                 cfg.get("reviewer_pin"),PostgresLedger(review["psql"],review["env"]) if review else None)
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cfg["cert"],cfg["key"])

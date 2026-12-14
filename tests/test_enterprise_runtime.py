@@ -4,6 +4,7 @@ from enterprise_runtime import FederatedRuntime,PostgresLedger,Broker,PDP
 from gate_core import GateError
 
 P={"tool":"balance","args":{"account":"alpha"}}
+DB={"PGHOST":"localhost","PGPORT":"5432","PGDATABASE":"lab","PGUSER":"worker","PGPASSFILE":"/tmp/pgpass","PGSSLMODE":"verify-full","PGSSLROOTCERT":"/tmp/ca.pem"}
 R={"issuer":"spire","jwt":"a.b.c","grant":"a"*64,"proposal":P}
 
 
@@ -54,7 +55,7 @@ class EnterpriseTests(unittest.TestCase):
             self.assertFalse(PDP(t).allow("spire-finance",P))
 
     def test_ledger_rejects_invalid_input(self):
-        ledger=PostgresLedger("/usr/bin/false",{})
+        ledger=PostgresLedger("/usr/bin/false",DB)
         with self.assertRaises(GateError):
             ledger.claim("bad","spire-finance",P,"a"*64)
 
@@ -80,7 +81,7 @@ class EnterpriseTests(unittest.TestCase):
     def test_db_strict_response_and_no_retry(self):
         from unittest.mock import patch
         from types import SimpleNamespace
-        ledger=PostgresLedger("/usr/bin/false",{})
+        ledger=PostgresLedger("/usr/bin/false",DB)
         with patch("enterprise_runtime.subprocess.run") as run:
             for response in (SimpleNamespace(returncode=1,stdout="t"),SimpleNamespace(returncode=0,stdout="t\nf")):
                 run.return_value=response
@@ -94,3 +95,23 @@ class EnterpriseTests(unittest.TestCase):
         for pins in ({},{"spire":"b"*64,"keycloak":"b"*64},{"spire":"invalid","keycloak":"c"*64}):
             with self.assertRaises(GateError):
                 FederatedRuntime(self.b,self.p,self.l,pins)
+
+    def test_db_tls_required(self):
+        for mode in ("disable","require","verify-ca"):
+            with self.assertRaises(GateError):
+                PostgresLedger("/usr/bin/false",{**DB,"PGSSLMODE":mode})
+
+    def test_review_separation_and_policy(self):
+        review=Mock()
+        review.approve.return_value=True
+        g=FederatedRuntime(self.b,self.p,self.l,{"spire":"b"*64,"keycloak":"c"*64},"d"*64,review)
+        payment={"tool":"payment","args":{"account":"alpha","amount":25}}
+        payload={"grant":"a"*64,"principal":"spire-finance","proposal":payment}
+        self.assertEqual(g.review(payload,"b"*64)["status"],"DENY")
+        review.approve.assert_not_called()
+        self.assertEqual(g.review(payload,"d"*64)["status"],"APPROVED")
+        review.approve.assert_called_once_with("a"*64,"spire-finance",payment)
+        review.approve.return_value=False
+        self.assertEqual(g.review(payload,"d"*64)["status"],"DENY")
+        self.assertEqual(g.dispatch({**R,"proposal":payment},"b"*64)["result"],{"simulation":True,"amount":25})
+        self.assertEqual(g.dispatch({**R,"proposal":{"tool":"payment","args":{"account":"alpha","amount":True}}},"b"*64)["status"],"DENY")

@@ -1,7 +1,7 @@
 """Disposable two-worker federation + external mTLS OPA + PostgreSQL acceptance.
 
 No production data. Docker DB on loopback; same CI UID for service processes.
-The DB connection is local lab-only; production needs verified TLS and distinct UIDs.
+The DB requires verified TLS; production still needs distinct service UIDs.
 """
 import contextlib
 import hashlib
@@ -39,13 +39,30 @@ def setup(root,opa,base,cert,key,check):
     psql=shutil.which("psql")
     need(bool(psql),"psql client unavailable")
     name="agentic-pg-"+secrets.token_hex(6)
-    admin_pw,worker_pw=secrets.token_hex(24),secrets.token_hex(24)
+    admin_pw,worker_pw,reviewer_pw=[secrets.token_hex(24) for _ in range(3)]
     envfile=work/"db.env"
     envfile.write_text("POSTGRES_PASSWORD="+admin_pw+"\nPOSTGRES_HOST_AUTH_METHOD=scram-sha-256\n")
     envfile.chmod(0o600)
     command(["docker","pull",IMAGE],timeout=240)
     try:
-        command(["docker","run","-d","--name",name,"-p","127.0.0.1::5432","--env-file",envfile,IMAGE])
+        # Copy disposable server certificate into the image filesystem before startup.
+        command(["docker","create","--name",name,"-p","127.0.0.1::5432","--env-file",envfile,
+                 IMAGE,"postgres","-c","ssl=on","-c","ssl_cert_file=/tmp/agentic-db.crt",
+                 "-c","ssl_key_file=/tmp/agentic-db.key","-c","ssl_min_protocol_version=TLSv1.2"])
+        # PostgreSQL accepts root-owned 0640 key accessible to the postgres group.
+        # Prepare a tiny tar stream with the image's actual postgres UID/GID.
+        import io,tarfile
+        ids=command(["docker","run","--rm","--network","none","--entrypoint","sh",IMAGE,
+                     "-c","id -u postgres; id -g postgres"]).splitlines()
+        buf=io.BytesIO()
+        with tarfile.open(fileobj=buf,mode="w") as archive:
+            for src,dst,mode in ((cert,"agentic-db.crt",0o644),(key,"agentic-db.key",0o600)):
+                raw=Path(src).read_bytes()
+                info=tarfile.TarInfo(dst);info.size=len(raw);info.mode=mode
+                info.uid=int(ids[0]);info.gid=int(ids[1]);archive.addfile(info,io.BytesIO(raw))
+        copied=subprocess.run(["docker","cp","-a","-",name+":/tmp"],input=buf.getvalue(),capture_output=True,timeout=20)
+        need(copied.returncode==0,"DB TLS key copy")
+        command(["docker","start",name])
         addr=command(["docker","port",name,"5432/tcp"])
         need(bool(re.fullmatch(r"127\.0\.0\.1:\d+",addr)),"DB bind mismatch")
         dbport=addr.split(":")[1]
@@ -54,9 +71,10 @@ def setup(root,opa,base,cert,key,check):
             pgpass.write_text("127.0.0.1:"+dbport+":postgres:"+user+":"+password+"\n")
             pgpass.chmod(0o600)
             return {"PGHOST":"127.0.0.1","PGPORT":dbport,"PGDATABASE":"postgres",
-                    "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"disable"}
+                    "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(cert)}
         admin_env=db_env("postgres",admin_pw)
         worker_env=db_env("agentic_worker",worker_pw)
+        reviewer_env=db_env("agentic_reviewer",reviewer_pw)
         def query(sql,env=admin_env):
             return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],input=sql,
                            env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2",**env})
@@ -68,8 +86,28 @@ def setup(root,opa,base,cert,key,check):
             time.sleep(.25)
         else:
             raise GateError("PostgreSQL not ready")
-        query("CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"';")
+        query("CREATE ROLE agentic_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE; CREATE ROLE agentic_worker LOGIN PASSWORD '"+worker_pw+"'; CREATE ROLE agentic_reviewer LOGIN PASSWORD '"+reviewer_pw+"';")
         query((ROOT/"integrations/enterprise/schema.sql").read_text())
+        check("database_verified_tls",query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid();")=="t")
+        check("database_schema_non_superuser",query("SELECT NOT rolsuper FROM pg_roles WHERE rolname='agentic_owner';")=="t")
+        try:
+            query("SELECT 1;",{**worker_env,"PGSSLROOTCERT":"/nonexistent-ca.pem"})
+        except GateError:
+            check("database_untrusted_ca_denied",True)
+        else:
+            raise GateError("Untrusted DB CA accepted")
+        try:
+            query("SELECT agentic.approve('"+("a"*64)+"','"+("b"*64)+"','"+("c"*64)+"');",worker_env)
+        except GateError:
+            check("worker_cannot_approve",True)
+        else:
+            raise GateError("Worker can approve")
+        try:
+            query("SELECT agentic.claim('"+("a"*64)+"','"+("b"*64)+"','"+("c"*64)+"','"+("d"*64)+"');",reviewer_env)
+        except GateError:
+            check("reviewer_cannot_claim",True)
+        else:
+            raise GateError("Reviewer can execute")
         try:
             query("SELECT * FROM agentic.grants;",worker_env)
         except GateError:
@@ -88,7 +126,7 @@ def setup(root,opa,base,cert,key,check):
                  "-keyout",client_key,"-out",client])
         client_key.chmod(0o600)
         peers={};pins={}
-        for mount in ("spire","keycloak"):
+        for mount in ("spire","keycloak","reviewer"):
             peer_cert,peer_key=work/(mount+".pem"),work/(mount+".key")
             command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
                      "-subj","/CN="+mount+"-workload","-addext","extendedKeyUsage=clientAuth",
@@ -122,16 +160,16 @@ def setup(root,opa,base,cert,key,check):
                 raise GateError("OPA management endpoint allowed")
             check("pdp_unknown_principal_denied",transport.post("/v1/data/agentic/runtime/allow",
                   {"input":{"principal":"unknown","proposal":PROPOSAL}}).get("result") is False)
-            def grant(principal,proposal=PROPOSAL,expired=False):
+            def grant(principal,proposal=PROPOSAL,expired=False,review=False):
                 gid=secrets.token_hex(32)
                 interval="-1 second" if expired else "10 minutes"
-                query("INSERT INTO agentic.grants(id,principal,proposal,expires_at) VALUES ('"+
-                      gid+"','"+fingerprint(principal)+"','"+fingerprint(proposal)+"',now()+interval '"+interval+"');")
+                query("INSERT INTO agentic.grants(id,principal,proposal,expires_at,state,requires_review) VALUES ('"+
+                      gid+"','"+fingerprint(principal)+"','"+fingerprint(proposal)+"',now()+interval '"+interval+"','"+("PENDING" if review else "READY")+"',"+("true" if review else "false")+");")
                 return gid
             def state(gid):
                 return query("SELECT state FROM agentic.grants WHERE id='"+gid+"';")
             @contextlib.contextmanager
-            def worker(label,mount,*,bad_pdp=False,bad_db=False):
+            def worker(label,mount,*,bad_pdp=False,bad_db=False,review=False):
                 listen=port()
                 db=worker_env.copy()
                 if bad_db:
@@ -140,7 +178,10 @@ def setup(root,opa,base,cert,key,check):
                      "pdp":{"base":"https://127.0.0.1:1" if bad_pdp else opaurl,
                             "ca":str(cert),"cert":str(client),"key":str(client_key)},
                      "database":{"psql":psql,"env":db},"listen":["127.0.0.1",listen],
-                     "cert":str(cert),"key":str(key),"peer_ca":str(peer_ca),"peer_pins":pins}
+                     "cert":str(cert),"key":str(key),"peer_ca":str(peer_ca),"peer_pins":{k:pins[k] for k in ("spire","keycloak")}}
+                if review:
+                    cfg["reviewer_pin"]=pins["reviewer"]
+                    cfg["reviewer_database"]={"psql":psql,"env":reviewer_env}
                 path=work/(label+".json");path.write_text(json.dumps(cfg));path.chmod(0o600)
                 with process([sys.executable,ROOT/"enterprise_runtime.py","--config",path],work) as proc:
                     url=f"https://127.0.0.1:{listen}"
@@ -159,6 +200,19 @@ def setup(root,opa,base,cert,key,check):
                     a=lambda value:a_service.post("/invoke",value)
                     b=lambda value:b_service.post("/invoke",value)
                     gid=grant(principal)
+                    payment={"tool":"payment","args":{"account":"alpha","amount":25}}
+                    pgid=grant(principal,payment,review=True)
+                    payload={"grant":pgid,"principal":principal,"proposal":payment}
+                    record("unapproved_payment_denied",a(request(pgid,proposal=payment))["status"]=="DENY" and state(pgid)=="PENDING")
+                    record("agent_cannot_review",a_service.post("/review",payload)["status"]=="DENY")
+                    with worker(mount+"-review","reviewer",review=True) as (reviewer,_):
+                        record("changed_approval_denied",reviewer.post("/review",{**payload,"proposal":{"tool":"payment","args":{"account":"alpha","amount":26}}})["status"]=="DENY")
+                        record("human_review_role_approved",reviewer.post("/review",payload)["status"]=="APPROVED" and state(pgid)=="READY")
+                        record("approval_replay_denied",reviewer.post("/review",payload)["status"]=="DENY")
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        results=[pool.submit(x,request(pgid,proposal=payment)) for x in (a,b)]
+                        decisions=sorted(x.result()["status"] for x in results)
+                    record("approved_simulation_once",decisions==["ALLOW","DENY"] and state(pgid)=="COMPLETE")
                     try:
                         JsonTLS(url,str(cert)).post("/invoke",request(gid))
                     except (OSError,URLError):
