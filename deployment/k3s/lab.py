@@ -91,7 +91,7 @@ def main():
             n("exec","runtime-0","-c","agent","--","python","-c",probe)
             need("restricted_agent_identity_and_filesystem",True)
             privileged={"apiVersion":"v1","kind":"Pod","metadata":{"name":"forbidden","namespace":"agentic-lab"},
-                        "spec":{"containers":[{"name":"test","image":"agentic-k3s-reference:lab","securityContext":{"privileged":True}}]}}
+                        "spec":{"serviceAccountName":"runtime-unprivileged","containers":[{"name":"test","image":"agentic-k3s-reference:lab","securityContext":{"privileged":True}}]}}
             denied=n("apply","--dry-run=server","-f","-",input=json.dumps(privileged),check=False)
             need("pod_security_admission_rejects_privileged",denied.returncode!=0 and "violates PodSecurity" in denied.stderr)
             ip=json.loads(n("get","pod/network-probe","-o","json").stdout)["status"]["podIP"]

@@ -17,6 +17,15 @@
     },
     {
       "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "runtime-unprivileged",
+        "namespace": "agentic-lab"
+      },
+      "automountServiceAccountToken": false
+    },
+    {
+      "apiVersion": "v1",
       "kind": "Service",
       "metadata": {
         "name": "runtime",
@@ -218,7 +227,8 @@
                   "sizeLimit": "8Mi"
                 }
               }
-            ]
+            ],
+            "serviceAccountName": "runtime-unprivileged"
           }
         },
         "volumeClaimTemplates": [
@@ -302,7 +312,8 @@
             },
             "volumeMounts": []
           }
-        ]
+        ],
+        "serviceAccountName": "runtime-unprivileged"
       }
     }
   ]
