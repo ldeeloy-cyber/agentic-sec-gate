@@ -28,7 +28,7 @@ CREATE TABLE agentic.events (
 );
 REVOKE ALL ON TABLE agentic.events FROM PUBLIC;
 CREATE FUNCTION agentic.record_transition() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $function$
 BEGIN
     IF TG_OP='INSERT' THEN
         INSERT INTO agentic.events(grant_id,event_type,principal,proposal)
@@ -39,7 +39,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$function$;
 REVOKE ALL ON FUNCTION agentic.record_transition() FROM PUBLIC;
 CREATE TRIGGER grant_transition AFTER INSERT OR UPDATE OF state ON agentic.grants
 FOR EACH ROW EXECUTE FUNCTION agentic.record_transition();
@@ -63,14 +63,14 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   ) SELECT EXISTS(SELECT 1 FROM changed);
 $$;
 CREATE FUNCTION agentic.approve(g text,p text,a text) RETURNS boolean
-LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $function$
   WITH changed AS (
     UPDATE agentic.grants SET state='READY',approved_at=clock_timestamp()
     WHERE id=g AND principal=p AND proposal=a AND state='PENDING'
           AND requires_review AND expires_at>clock_timestamp()
     RETURNING 1
   ) SELECT EXISTS(SELECT 1 FROM changed);
-$;
+$function$;
 REVOKE ALL ON FUNCTION agentic.approve(text,text,text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA agentic TO agentic_reviewer;
 GRANT EXECUTE ON FUNCTION agentic.approve(text,text,text) TO agentic_reviewer;
