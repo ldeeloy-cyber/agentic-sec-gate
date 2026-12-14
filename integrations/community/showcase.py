@@ -61,6 +61,7 @@ def evidence_rows(directory):
                        ("promptfoo-report.json","Promptfoo external evaluation"),
                        ("ml-bom-report.json","Observed CycloneDX AI/ML-BOM"),
                        ("systemd-report.json","Linux systemd sandbox"),
+                       ("k3s-report.json","K3s workload isolation and PVC recovery"),
                        ("wazuh-report.json","Wazuh audit rules and correlation"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)

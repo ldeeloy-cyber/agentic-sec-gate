@@ -64,7 +64,7 @@ jobs:
           python trusted_scan.py --repo . --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" --policy .agentic-sec.yml --exceptions admin/exceptions.json
   runtime-boundary:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -82,12 +82,17 @@ jobs:
         run: |
           sudo "$(command -v python)" tests/systemd_integration.py --disposable-host > systemd-report.json
           cat systemd-report.json
+      - name: Real K3s restricted workloads and PVC recovery
+        run: |
+          sudo "$(command -v python)" deployment/k3s/lab.py --disposable-host > k3s-report.json
+          cat k3s-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runtime-os-evidence
           path: |
             runtime-os-report.json
             systemd-report.json
+            k3s-report.json
           if-no-files-found: error
   community-integrations:
     runs-on: ubuntu-latest
