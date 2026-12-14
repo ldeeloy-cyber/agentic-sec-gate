@@ -43,3 +43,7 @@ class MlBomTests(unittest.TestCase):
         bom=build_bom([inv,self.inventory("test:2")])
         self.assertEqual(sum(x["type"]=="machine-learning-model" for x in bom["components"]),2)
         self.assertEqual(sum(x["type"]=="data" for x in bom["components"]),1)
+
+    def test_corpus_budget_enforced(self):
+        with self.assertRaises(GateError):
+            observed_inventory("test:1",M,SHA,[{"case":"x"*70000}])

@@ -37,7 +37,7 @@ def observed_inventory(model,manifest_bytes,manifest_digest,cases):
             require(type(x["mediaType"]) is str and 0<len(x["mediaType"])<=160,"Invalid layer type")
             out.append({"sha256":digest(d[7:]),"size":x["size"],"media_type":x["mediaType"]})
         return {"model":model,"manifest_sha256":manifest_digest,"layers":out,
-                "evaluation_dataset":{"sha256":hashlib.sha256(bounded_json(cases,256000)).hexdigest(),
+                "evaluation_dataset":{"sha256":hashlib.sha256(bounded_json(cases,65536)).hexdigest(),
                                       "case_count":len(cases)}}
     except (ValueError,TypeError,KeyError,RecursionError) as exc:
         raise GateError("Invalid model inventory") from exc
