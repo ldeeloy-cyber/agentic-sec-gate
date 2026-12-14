@@ -91,19 +91,23 @@ def main():
             check("operator_stop_alert",test([rows[-1]],"110103:9:json").returncode==0)
             error={**rows[1],"outcome":"ERROR"}
             check("error_fixture_alert",test([error],"110102:10:json").returncode==0)
-            positive=test([rows[0]])
-            check("legitimate_allow_no_security_alert",positive.returncode==0 and not re.search(r"id:\s*'11010[1-5]'",positive.stdout))
-            foreign=test([{**rows[1],"service":"unrelated-synthetic"}])
-            check("unrelated_service_no_agentic_alert",foreign.returncode==0 and not re.search(r"id:\s*'11010[0-5]'",foreign.stdout))
+            # Upstream v4.14.11 Python CLI uses logging.basicConfig (stderr),
+            # not stdout. Parse rule phase only; decoded event id is not a rule ID.
             def ids(p):
-                return re.findall(r"(?m)^\s*id:\s*['\"]?(\d+)['\"]?\s*$",p.stdout)
+                output=p.stdout+"\n"+p.stderr
+                need("Wazuh-logtest error" not in output and "New session was created" not in output,"Incomplete logtest session")
+                return re.findall(r"(?m)^\*\*Phase 3:[^\n]*\n\s+id:\s*['\"]?(\d+)['\"]?\s*$",output)
+            positive=test([rows[0]])
+            check("legitimate_allow_no_security_alert",positive.returncode==0 and ids(positive)==["110100"])
+            foreign=test([{**rows[1],"service":"unrelated-synthetic"}])
+            check("unrelated_service_no_agentic_alert",foreign.returncode==0 and not any(x in {str(i) for i in range(110100,110106)} for x in ids(foreign)))
             distinct=test([{**row,"principal":"synthetic-"+str(i)} for i,row in enumerate(rows[1:6])])
             check("different_principals_not_correlated",distinct.returncode==0 and "110105" not in ids(distinct) and ids(distinct).count("110101")==5)
             repeated=test(rows[1:6])
             matches=ids(repeated)
             if repeated.returncode!=0 or "110105" not in matches:
                 print("Correlation diagnostic rule IDs: "+str(matches)+"; return="+str(repeated.returncode),file=sys.stderr)
-                print(repeated.stdout[-2500:],file=sys.stderr) # synthetic fixture only
+                print((repeated.stdout+repeated.stderr)[-2500:],file=sys.stderr) # synthetic fixture only
             check("same_principal_repeated_denial_correlation",repeated.returncode==0 and "110105" in matches and matches[0]=="110101")
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
