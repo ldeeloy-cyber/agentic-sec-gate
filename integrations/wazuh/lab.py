@@ -1,7 +1,7 @@
 """Real Wazuh logtest rules and correlation against actual local runtime journal events.
 
 No external network inside the manager container, no exposed ports or production data.
-No live manager enrollment, alert indexing or authenticated ingestion asserted.
+No remote manager enrollment, alert indexing or authenticated remote ingestion asserted.
 """
 import json
 import os
@@ -65,12 +65,14 @@ def main():
         check("real_runtime_decisions_normalized",len(rows)==8)
         check("only_approved_event_fields",all(set(x)=={"service","id","principal","operation","event","outcome","time_unix_nano"} for x in rows))
         # Mount a root-owned-style read-only configuration source; Wazuh init copies it.
+        inbox=root/"inbox";inbox.mkdir(mode=0o755)
+        journal_file=inbox/"events.jsonl";journal_file.touch(mode=0o644)
         config=root/"config";(config/"etc/rules").mkdir(parents=True)
         (config/"etc/rules/agentic_rules.xml").write_bytes((ROOT/"integrations/wazuh/rules.xml").read_bytes())
         try:
             p=command(["docker","run","-d","--name",name,"--network","none","--memory","3g",
                        "--pids-limit","512","--cpus","2","--security-opt","no-new-privileges",
-                       "-v",str(config)+":/wazuh-config-mount:ro",IMAGE])
+                       "-v",str(config)+":/wazuh-config-mount:ro","-v",str(inbox)+":/agentic-ingest:ro",IMAGE])
             need(p.returncode==0,"Wazuh startup failed")
             def test(lines,expect=None):
                 args=["docker","exec","-i",name,"/var/ossec/bin/wazuh-logtest"]
@@ -109,9 +111,45 @@ def main():
                 print("Correlation diagnostic rule IDs: "+str(matches)+"; return="+str(repeated.returncode),file=sys.stderr)
                 print((repeated.stdout+repeated.stderr)[-2500:],file=sys.stderr) # synthetic fixture only
             check("same_principal_repeated_denial_correlation",repeated.returncode==0 and "110105" in matches and matches[0]=="110101")
+            # Exercise the actual local Logcollector -> analysisd -> alerts.json path.
+            # Only a disposable, read-only mount of a synthetic normalized journal is exposed.
+            snippet="<localfile><location>/agentic-ingest/events.jsonl</location><log_format>json</log_format><only-future-events>no</only-future-events></localfile>"
+            edit=command(["docker","exec",name,"sed","-i",
+                          "0,/<ossec_config>/s|<ossec_config>|<ossec_config>"+snippet+"|",
+                          "/var/ossec/etc/ossec.conf"])
+            need(edit.returncode==0,"Logcollector configuration edit")
+            need(command(["docker","exec",name,"/var/ossec/bin/wazuh-logcollector","-t"]).returncode==0,
+                 "Logcollector configuration validation")
+            check("localfile_configuration_validated",True)
+            restart=command(["docker","exec",name,"/var/ossec/bin/wazuh-control","restart"],timeout=90)
+            need(restart.returncode==0,"Wazuh restart failed")
+            with journal_file.open("a",encoding="utf-8") as f:
+                for row in rows:
+                    f.write(json.dumps(row,separators=(",",":"))+"\n")
+                f.flush();os.fsync(f.fileno())
+            by_id={row["id"]:row for row in rows}
+            observed=[]
+            for _ in range(60):
+                result=command(["docker","exec",name,"tail","-n","500","/var/ossec/logs/alerts/alerts.json"],timeout=15)
+                observed=[]
+                if result.returncode==0:
+                    for line in result.stdout.splitlines():
+                        try: event=json.loads(line)
+                        except ValueError: continue
+                        data=event.get("data",{})
+                        if event.get("location")=="/agentic-ingest/events.jsonl" and data.get("id") in by_id:
+                            observed.append((str(event.get("rule",{}).get("id")),data["id"]))
+                if any(rule=="110103" for rule,_ in observed) and any(rule=="110105" for rule,_ in observed):
+                    break
+                time.sleep(2)
+            check("live_localfile_denial_alert",any(rule=="110101" and by_id[i]["outcome"]=="DENY" for rule,i in observed))
+            check("live_localfile_stop_alert",any(rule=="110103" and by_id[i]["outcome"]=="STOPPED" for rule,i in observed))
+            check("live_localfile_correlated_alert",any(rule=="110105" and by_id[i]["outcome"]=="DENY" for rule,i in observed))
+            check("live_localfile_allow_no_alert",not any(by_id[i]["outcome"]=="ALLOW" for _,i in observed))
+
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
-    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON decoder and rule correlation; stopped local runtime events; logtest only",
+    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON decoder and rule correlation; stopped local runtime events; logtest and actual local logcollector alerts; no indexer",
                       "checks":checks,"total":len(checks),"image_digest":IMAGE},indent=2))
 
 
