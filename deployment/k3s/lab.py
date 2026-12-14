@@ -68,9 +68,9 @@ def main():
                 return command([binary,"kubectl","--kubeconfig",kubeconfig,*args],**kw)
             for _ in range(120):
                 if proc.poll() is not None: raise RuntimeError("K3s exited")
-                if kubeconfig.exists() and kub("get","nodes",check=False,timeout=8).returncode==0: break
+                if kubeconfig.exists() and kub("get","node","agentic-lab-node",check=False,timeout=8).returncode==0: break
                 time.sleep(1)
-            else: raise RuntimeError("K3s API timeout")
+            else: raise RuntimeError("K3s node registration timeout")
             kub("wait","--for=condition=Ready","node/agentic-lab-node","--timeout=180s",timeout=190)
             need("real_k3s_node_ready",True)
             command([binary,"ctr","images","import",archive],timeout=120)
