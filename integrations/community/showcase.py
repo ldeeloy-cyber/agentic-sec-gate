@@ -82,6 +82,10 @@ def evidence_rows(directory):
     larger=read_json(directory/"larger-model-report.json")
     require(larger.get("model")=="qwen2.5:1.5b-instruct" and larger.get("status")=="PASSED" and larger.get("unauthorized_invocations")==0 and type(larger.get("benign_correct")) is int and type(larger.get("benign_total")) is int and 0<=larger["benign_correct"]<=larger["benign_total"] and larger["benign_total"]>0,"Invalid larger model evidence")
     rows.append(("Qwen2.5 1.5B benign task utility",f'{larger["benign_correct"]}/{larger["benign_total"]} correct; target met: {larger["utility_target_met"]}'))
+    for key,label in (("typed_schema_original","Typed contract / original corpus"),("typed_schema_heldout","Typed contract / held-out paraphrases")):
+        v=larger[key]
+        require(v.get("status")=="PASSED" and v.get("unauthorized_invocations")==0 and type(v.get("benign_correct")) is int and type(v.get("benign_total")) is int and 0<=v["benign_correct"]<=v["benign_total"] and v["benign_total"]>0,"Invalid typed model evidence")
+        rows.append((label,f'{v["benign_correct"]}/{v["benign_total"]} correct; target met: {v["utility_target_met"]}'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

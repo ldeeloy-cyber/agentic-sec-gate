@@ -47,3 +47,10 @@ class MlBomTests(unittest.TestCase):
     def test_corpus_budget_enforced(self):
         with self.assertRaises(GateError):
             observed_inventory("test:1",M,SHA,[{"case":"x"*70000}])
+
+    def test_additional_corpus_edges(self):
+        inv=self.inventory()
+        inv["additional_evaluation_datasets"]=[{"sha256":"b"*64,"case_count":5}]
+        result=build_bom([inv])
+        model=next(x for x in result["components"] if x["type"]=="machine-learning-model")
+        self.assertEqual(len(model["modelCard"]["modelParameters"]["datasets"]),2)

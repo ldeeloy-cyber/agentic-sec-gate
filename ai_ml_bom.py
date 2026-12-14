@@ -57,7 +57,7 @@ def build_bom(inventories):
         return [{"name":"agentic:"+k.replace("_","-"),"value":str(v)} for k,v in kwargs.items()]
     seen=set()
     for inv in inventories:
-        fields(inv,{"model","manifest_sha256","layers","evaluation_dataset"})
+        fields(inv,{"model","manifest_sha256","layers","evaluation_dataset"},{"additional_evaluation_datasets"})
         model=inv["model"]
         require(type(model) is str and MODEL.fullmatch(model) and model not in seen,"Invalid or duplicate model")
         seen.add(model)
@@ -66,16 +66,20 @@ def build_bom(inventories):
         manifestref="manifest:"+sha
         add({"type":"file","bom-ref":manifestref,"name":"OCI model manifest",
              "hashes":hashes(sha),"properties":props(kind="registry-manifest",verification="sha256-observed")})
-        ds=inv["evaluation_dataset"]
-        fields(ds,{"sha256","case_count"})
-        dsref="dataset:"+digest(ds["sha256"])
-        require(type(ds["case_count"]) is int and 0<ds["case_count"]<=1000,"Invalid evaluation count")
-        add({"type":"data","bom-ref":dsref,"name":"Synthetic evaluation corpus","hashes":hashes(ds["sha256"]),
-             "data":[{"type":"dataset","name":"Synthetic authorization fixtures",
-                      "description":"Evaluation only; not an upstream training dataset."}],
-             "properties":props(case_count=ds["case_count"],purpose="evaluation")})
+        extra=inv.get("additional_evaluation_datasets",[])
+        require(type(extra) is list and len(extra)<=10,"Invalid extra datasets")
+        dataset_refs=[]
+        for ds in [inv["evaluation_dataset"],*extra]:
+            fields(ds,{"sha256","case_count"})
+            dsref="dataset:"+digest(ds["sha256"])
+            require(type(ds["case_count"]) is int and 0<ds["case_count"]<=1000,"Invalid evaluation count")
+            add({"type":"data","bom-ref":dsref,"name":"Synthetic evaluation corpus","hashes":hashes(ds["sha256"]),
+                 "data":[{"type":"dataset","name":"Synthetic authorization fixtures",
+                          "description":"Evaluation only; not an upstream training dataset."}],
+                 "properties":props(case_count=ds["case_count"],purpose="evaluation")})
+            if dsref not in dataset_refs: dataset_refs.append(dsref)
         require(type(inv["layers"]) is list and 1<=len(inv["layers"])<=20,"Invalid layers")
-        links=[manifestref,dsref]
+        links=[manifestref,*dataset_refs]
         for layer in inv["layers"]:
             fields(layer,{"sha256","size","media_type"})
             sha_layer=digest(layer["sha256"]);ref="layer:"+sha_layer
@@ -87,7 +91,7 @@ def build_bom(inventories):
                 links.append(ref)
         name,tag=model.split(":")
         add({"type":"machine-learning-model","bom-ref":modelref,"name":name,"version":tag,
-             "modelCard":{"modelParameters":{"task":"Synthetic structured tool proposal","datasets":[{"ref":dsref}]},
+             "modelCard":{"modelParameters":{"task":"Synthetic structured tool proposal","datasets":[{"ref":x} for x in dataset_refs]},
                           "considerations":{"useCases":["Local synthetic agent security evaluation"],
                                             "technicalLimitations":["Upstream training provenance not verified",
                                                                      "Evaluation corpus is small and synthetic"]}},
