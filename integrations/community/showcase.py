@@ -57,6 +57,7 @@ def evidence_rows(directory):
                        ("conjur-report.json","Conjur OSS"),("otel-report.json","OpenTelemetry"),
                        ("rag-report.json","Qdrant RAG authorization"),
                        ("semgrep-report.json","Semgrep CE JS/TS"),
+                       ("js-ts-report.json","JS/TS cross-module AST"),
                        ("promptfoo-report.json","Promptfoo external evaluation"),
                        ("ml-bom-report.json","Observed CycloneDX AI/ML-BOM"),
                        ("systemd-report.json","Linux systemd sandbox"),
