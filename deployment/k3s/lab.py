@@ -28,6 +28,22 @@ def command(args,timeout=60,check=True,**kw):
     return p
 
 
+def wait_for_resource(kub, proc, namespace, resource, *, seconds=180, clock=time.monotonic, sleep=time.sleep):
+    """Node Ready is not evidence that packaged add-ons have been created."""
+    deadline=clock()+seconds
+    while clock()<deadline:
+        if proc.poll() is not None:
+            raise RuntimeError("K3s exited before resource creation")
+        try:
+            result=kub("-n",namespace,"get",resource,"-o","name",check=False,timeout=8)
+        except subprocess.TimeoutExpired:
+            result=None
+        if result is not None and result.returncode==0 and result.stdout.strip()==resource.replace("deployment/","deployment.apps/"):
+            return
+        sleep(min(1,max(0,deadline-clock())))
+    raise RuntimeError("K3s packaged resource creation timeout: "+resource)
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--disposable-host",action="store_true",required=True)
@@ -73,6 +89,7 @@ def main():
             else: raise RuntimeError("K3s node registration timeout")
             kub("wait","--for=condition=Ready","node/agentic-lab-node","--timeout=180s",timeout=190)
             need("real_k3s_node_ready",True)
+            wait_for_resource(kub,proc,"kube-system","deployment/local-path-provisioner")
             kub("-n","kube-system","rollout","status","deployment/local-path-provisioner","--timeout=180s",timeout=190)
             need("local_path_provisioner_ready",True)
             command([binary,"ctr","images","import",archive],timeout=120)

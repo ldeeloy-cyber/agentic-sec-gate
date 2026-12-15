@@ -83,3 +83,5 @@ Checkpoint: **19/24 validated at reference/lab scope, 4 partial, 1 pending**. Th
 - Authorize an isolated target pilot for multi-node federated-runtime recovery, workload identity rotation, SIEM remote ingestion/retention and reviewer OIDC/MFA; synthetic data only.
 - Obtain actual upstream publisher signatures and documented training-data pedigree from model suppliers where available. Record unavailable attestations as gaps, not as verified.
 - Complete three independent review passes (functional, adversarial, operations); verify main SARIF and wheel attestation on the merged SHA before stable release.
+
+2026-12-15: exact-head PR run 49419468794 failed before K3s workloads were installed because the node became Ready before the packaged local-path-provisioner deployment existed. UID and shipped systemd checks passed; package correctly blocked. Added bounded wait for exact add-on creation plus regression tests for delayed creation, timeout and server exit; existing rollout and workload assertions unchanged. K3s acceptance remains pending until real CI passes.
