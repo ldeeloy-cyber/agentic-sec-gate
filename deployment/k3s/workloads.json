@@ -73,7 +73,8 @@
               "fsGroup": 10003,
               "seccompProfile": {
                 "type": "RuntimeDefault"
-              }
+              },
+              "fsGroupChangePolicy": "OnRootMismatch"
             },
             "terminationGracePeriodSeconds": 5,
             "containers": [
@@ -240,7 +241,7 @@
               "accessModes": [
                 "ReadWriteOnce"
               ],
-              "storageClassName": "local-path",
+              "storageClassName": "agentic-lab-static",
               "resources": {
                 "requests": {
                   "storage": "64Mi"

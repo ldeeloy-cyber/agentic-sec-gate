@@ -28,20 +28,49 @@ def command(args,timeout=60,check=True,**kw):
     return p
 
 
-def wait_for_resource(kub, proc, namespace, resource, *, seconds=180, clock=time.monotonic, sleep=time.sleep):
-    """Node Ready is not evidence that packaged add-ons have been created."""
-    deadline=clock()+seconds
-    while clock()<deadline:
-        if proc.poll() is not None:
-            raise RuntimeError("K3s exited before resource creation")
-        try:
-            result=kub("-n",namespace,"get",resource,"-o","name",check=False,timeout=8)
-        except subprocess.TimeoutExpired:
-            result=None
-        if result is not None and result.returncode==0 and result.stdout.strip()==resource.replace("deployment/","deployment.apps/"):
-            return
-        sleep(min(1,max(0,deadline-clock())))
-    raise RuntimeError("K3s packaged resource creation timeout: "+resource)
+STORAGE_CLASS="agentic-lab-static"
+NODE="agentic-lab-node"
+
+
+def storage_objects(root):
+    """Pre-bind distinct local disks to the two exact StatefulSet claims.
+    
+    Only the disposable VM's root operator calls this; no privileged pod or
+    dynamic provisioner is needed. Retain prevents a claim deletion wiping state.
+    """
+    root=Path(root)
+    if not root.is_absolute() or root.resolve()!=root:
+        raise RuntimeError("Untrusted volume root")
+    items=[{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass",
+            "metadata":{"name":STORAGE_CLASS},"provisioner":"kubernetes.io/no-provisioner",
+            "volumeBindingMode":"WaitForFirstConsumer","reclaimPolicy":"Retain"}]
+    for i in range(2):
+        items.append({"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":f"agentic-local-{i}"},
+            "spec":{"capacity":{"storage":"64Mi"},"volumeMode":"Filesystem","accessModes":["ReadWriteOnce"],
+                    "persistentVolumeReclaimPolicy":"Retain","storageClassName":STORAGE_CLASS,
+                    "claimRef":{"namespace":"agentic-lab","name":f"data-runtime-{i}"},
+                    "local":{"path":str(root/f"replica-{i}")},
+                    "nodeAffinity":{"required":{"nodeSelectorTerms":[{"matchExpressions":[
+                        {"key":"kubernetes.io/hostname","operator":"In","values":[NODE]}]}]}}}})
+    return {"apiVersion":"v1","kind":"List","items":items}
+
+
+def claim_bindings(claims):
+    """Reject swapped, missing, duplicate or unbound claims."""
+    expected={f"data-runtime-{i}":f"agentic-local-{i}" for i in range(2)}
+    rows=claims.get("items",[])
+    if len(rows)!=2:
+        raise RuntimeError("Unexpected PVC count")
+    actual={}
+    for row in rows:
+        name=row["metadata"]["name"]
+        spec=row["spec"]
+        if name in actual or row["status"]["phase"]!="Bound" or spec["storageClassName"]!=STORAGE_CLASS:
+            raise RuntimeError("Unexpected PVC binding")
+        actual[name]=spec["volumeName"]
+    if actual!=expected:
+        raise RuntimeError("Unexpected PVC identity")
+    return actual
 
 
 def main():
@@ -77,7 +106,7 @@ def main():
         log=(work/"server.log").open("w+")
         proc=subprocess.Popen([str(binary),"server","--data-dir",str(work/"data"),
                                "--write-kubeconfig",str(kubeconfig),"--write-kubeconfig-mode","0600",
-                               "--bind-address","127.0.0.1","--disable=traefik,servicelb,metrics-server",
+                               "--bind-address","127.0.0.1","--disable=traefik,servicelb,metrics-server,local-storage",
                                "--node-name","agentic-lab-node"],stdout=log,stderr=log,start_new_session=True)
         try:
             def kub(*args,**kw):
@@ -89,14 +118,25 @@ def main():
             else: raise RuntimeError("K3s node registration timeout")
             kub("wait","--for=condition=Ready","node/agentic-lab-node","--timeout=180s",timeout=190)
             need("real_k3s_node_ready",True)
-            wait_for_resource(kub,proc,"kube-system","deployment/local-path-provisioner")
-            kub("-n","kube-system","rollout","status","deployment/local-path-provisioner","--timeout=180s",timeout=190)
-            need("local_path_provisioner_ready",True)
+            # Pre-create static local disks rather than depending on a crashing
+            # external dynamic provisioner on the hosted runner. The mount root
+            # matches fsGroup and setgid so kubelet does not recursively relax
+            # the private journal permissions after pod recreation.
+            storage=work/"volumes";storage.mkdir(mode=0o700)
+            for i in range(2):
+                disk=storage/f"replica-{i}"
+                disk.mkdir(mode=0o700)
+                os.chown(disk,10001,10003)
+                disk.chmod(0o2770)
+            kub("apply","-f","-",input=json.dumps(storage_objects(storage)))
+            need("static_local_volumes_created",True)
             command([binary,"ctr","images","import",archive],timeout=120)
             kub("apply","-f",HERE/"workloads.json")
             n=lambda *args,**kw:kub("-n","agentic-lab",*args,**kw)
             n("rollout","status","statefulset/runtime","--timeout=180s",timeout=190)
             n("wait","--for=condition=Ready","pod/network-probe","--timeout=90s",timeout=100)
+            bound=claim_bindings(json.loads(n("get","pvc","-o","json").stdout))
+            need("distinct_pvc_bindings",True)
             need("two_replicas_ready",json.loads(n("get","statefulset/runtime","-o","json").stdout)["status"]["readyReplicas"]==2)
             def request(pod,role,value):
                 p=n("exec","-i",pod,"-c",role,"--","python","-m","runtime_client","--socket","/ipc/run/gateway.sock",
@@ -137,14 +177,18 @@ def main():
             n("rollout","status","statefulset/runtime","--timeout=120s",timeout=130)
             n("wait","--for=condition=Ready","pod/runtime-0","--timeout=120s",timeout=130)
             new=json.loads(n("get","pod/runtime-0","-o","json").stdout)["metadata"]["uid"]
+            need("pvc_bindings_preserved",claim_bindings(json.loads(n("get","pvc","-o","json").stdout))==bound)
+            n("exec","runtime-0","-c","gateway","--","python","-c",
+              "from pathlib import Path; import os; p=Path('/data/state'); assert p.stat().st_uid==os.getuid(); assert p.stat().st_mode & 0o077==0; assert (p/'audit.jsonl').stat().st_mode & 0o077==0")
+            need("private_journal_modes_preserved",True)
             need("pvc_stop_persists_after_pod_recreation",new!=old and request("runtime-0","agent",balance)=="DENY")
             need("independent_replica_still_available",request("runtime-1","agent",balance)=="ALLOW")
             print(json.dumps({"status":"PASSED","scope":"single-node real K3s local runtime, restricted pods, network policy, per-replica PVC recovery",
-                              "checks":checks,"total":len(checks),"limitations":"No shared authorization state, multi-node failover or federated runtime HA."},indent=2))
+                              "checks":checks,"total":len(checks),"limitations":"Static local PVs only; dynamic provisioning, shared authorization state, multi-node failover and federated runtime HA not qualified."},indent=2))
         except Exception:
             # Bounded diagnostics from disposable synthetic infrastructure only.
             if kubeconfig.exists():
-                for args in (("get","pods","-A","-o","wide"),("-n","agentic-lab","get","pvc"),("-n","agentic-lab","get","events","--sort-by=.lastTimestamp"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--tail=25"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--previous","--tail=25")):
+                for args in (("get","pods","-A","-o","wide"),("get","pv"),("-n","agentic-lab","get","pvc"),("-n","agentic-lab","get","events","--sort-by=.lastTimestamp"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--tail=25"),("-n","agentic-lab","logs","runtime-0","-c","gateway","--previous","--tail=25")):
                     try:
                         diagnostic=command([binary,"kubectl","--kubeconfig",kubeconfig,*args],check=False,timeout=12)
                         print(("K3s diagnostic "+str(args)+":\n"+diagnostic.stdout+"\n"+diagnostic.stderr)[-4000:],file=sys.stderr)
