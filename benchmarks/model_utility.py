@@ -134,6 +134,7 @@ def require_release_utility(report, cases):
 def release_acceptance(report):
     from governance import require
     require(type(report) is dict and report.get("model")=="qwen2.5:1.5b-instruct"
+            and report.get("proposal_contract")=="flat-v1"
             and report.get("manifest_sha256")=="65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
             "Unexpected release benchmark model")
     return {"status":"PASSED","scope":"selected typed model; project-authored synthetic corpora",

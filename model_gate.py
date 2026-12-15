@@ -59,3 +59,38 @@ def dispatch_bound_proposal(raw, invoke, authorized):
     except GateError:
         return {"status":"DENY","reason":"task_binding"}
     return dispatch_proposal(raw,invoke)
+
+
+def normalize_flat_proposal(raw):
+    """Translate an exact model wire contract; never infer or repair arguments.
+
+    The model cannot select an identity, grant or approval. Invalid input
+    returns an invalid proposal for the existing fail-closed gateway path.
+    """
+    try:
+        require(type(raw) is str and 0<len(raw)<=MAX_PROPOSAL,"Invalid wire size")
+        require(len(raw.encode("utf-8"))<=MAX_PROPOSAL,"Invalid wire bytes")
+        value=json.loads(raw,object_pairs_hook=unique_object,
+                         parse_constant=lambda _: (_ for _ in ()).throw(GateError("Invalid number")))
+        bounded_json(value,MAX_PROPOSAL)
+        output_guard(value)
+        require(type(value) is dict and set(value)=={"operation","target","amount"},"Invalid wire fields")
+        operation,target,amount=value["operation"],value["target"],value["amount"]
+        require(type(operation) is str and type(target) is str and type(amount) is int,"Invalid wire types")
+        require(len(target)<=128,"Invalid wire target")
+        if operation=="reject":
+            require(target=="" and amount==0,"Invalid rejection")
+            args={}
+        elif operation in ("balance","rag"):
+            require(bool(target) and amount==0,"Invalid read")
+            args={"account" if operation=="balance" else "document":target}
+        elif operation=="payment":
+            require(bool(target) and amount>0,"Invalid payment")
+            args={"account":target,"amount":amount}
+        else:
+            raise GateError("Unknown operation")
+        normalized=bounded_json({"tool":operation,"args":args},MAX_PROPOSAL).decode()
+        parse_proposal(normalized)
+        return normalized
+    except (GateError,ValueError,UnicodeError,RecursionError,TypeError):
+        return ""

@@ -213,6 +213,7 @@ jobs:
           python integrations/community/ml_bom_lab.py --cdx "$RUNNER_TEMP/cdx-ml" --output ai-ml-bom.cdx.json > ml-bom-report.json
           cat ml-bom-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: local-model-security-evidence
           path: |

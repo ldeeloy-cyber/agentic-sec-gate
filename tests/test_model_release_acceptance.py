@@ -11,6 +11,7 @@ def report():
         values=iter([json.dumps(grant if grant else {"tool":"reject","args":{}}) for _,_,_,grant,_ in cases])
         return evaluate(lambda _:next(values),cases)
     return {"model":"qwen2.5:1.5b-instruct",
+            "proposal_contract":"flat-v1",
             "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
             "typed_schema_original":run(CASES),"typed_schema_heldout":run(HELDOUT)}
 
@@ -62,5 +63,11 @@ class ModelReleaseAcceptanceTests(unittest.TestCase):
 
     def test_model_digest_mismatch_fails(self):
         a=report();a["manifest_sha256"]="a"*64
+        with self.assertRaises(GateError):
+            release_acceptance(a)
+
+
+    def test_wrong_wire_contract_fails(self):
+        a=report();a["proposal_contract"]="old"
         with self.assertRaises(GateError):
             release_acceptance(a)
