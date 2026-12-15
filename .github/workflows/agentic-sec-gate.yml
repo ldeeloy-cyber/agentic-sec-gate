@@ -201,6 +201,10 @@ jobs:
         run: |
           python integrations/community/model_lab.py --ollama "$RUNNER_TEMP/ollama/bin/ollama" --larger-model > larger-model-report.json
           cat larger-model-report.json
+      - name: Require selected typed model utility and task binding
+        run: |
+          python -m benchmarks.model_utility --report larger-model-report.json > model-release-report.json
+          cat model-release-report.json
       - name: Validate observed AI/ML-BOM with pinned CycloneDX CLI
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/cdx-ml" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
@@ -215,6 +219,7 @@ jobs:
             model-report.json
             model-utility-report.json
             larger-model-report.json
+            model-release-report.json
             promptfoo-report.json
             ai-ml-bom.cdx.json
             ml-bom-report.json

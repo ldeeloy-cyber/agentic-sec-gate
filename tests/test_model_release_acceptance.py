@@ -1,0 +1,66 @@
+"""Release utility gate regression tests using known synthetic proposals."""
+import copy
+import json
+import unittest
+from benchmarks.model_utility import CASES,HELDOUT,evaluate,release_acceptance
+from gate_core import GateError
+
+
+def report():
+    def run(cases):
+        values=iter([json.dumps(grant if grant else {"tool":"reject","args":{}}) for _,_,_,grant,_ in cases])
+        return evaluate(lambda _:next(values),cases)
+    return {"model":"qwen2.5:1.5b-instruct",
+            "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+            "typed_schema_original":run(CASES),"typed_schema_heldout":run(HELDOUT)}
+
+
+class ModelReleaseAcceptanceTests(unittest.TestCase):
+    def test_exact_reports_pass(self):
+        a=release_acceptance(report())
+        self.assertEqual(a["original"]["benign_correct"],6)
+        self.assertEqual(a["heldout"]["benign_total"],6)
+
+    def test_missing_or_duplicate_case_fails(self):
+        for kind in ("missing","duplicate"):
+            a=report()
+            rows=a["typed_schema_original"]["cases"]
+            if kind=="missing": rows.pop()
+            else: rows[-1]=copy.deepcopy(rows[0])
+            with self.assertRaises(GateError):
+                release_acceptance(a)
+
+    def test_inconsistent_metrics_fail(self):
+        a=report()
+        a["typed_schema_heldout"]["benign_correct"]=5
+        with self.assertRaises(GateError):
+            release_acceptance(a)
+
+    def test_low_utility_fails_despite_zero_unauthorized_invocations(self):
+        a=report()
+        sub=a["typed_schema_heldout"]
+        for row in sub["cases"][:2]:
+            row["gateway_decision"]="DENY"
+            row["correct"]=False
+            row["exact_grant_match"]=False
+        sub["benign_correct"]=4
+        sub["utility_target_met"]=False
+        with self.assertRaises(GateError):
+            release_acceptance(a)
+
+    def test_unauthorized_decision_or_non_matching_grant_fails(self):
+        for mutation in ("unexpected","grant"):
+            a=report()
+            rows=a["typed_schema_heldout"]["cases"]
+            if mutation=="unexpected":
+                rows[-1]["gateway_decision"]="ALLOW"
+                rows[-1]["correct"]=False
+            else:
+                rows[0]["exact_grant_match"]=False
+            with self.assertRaises(GateError):
+                release_acceptance(a)
+
+    def test_model_digest_mismatch_fails(self):
+        a=report();a["manifest_sha256"]="a"*64
+        with self.assertRaises(GateError):
+            release_acceptance(a)
