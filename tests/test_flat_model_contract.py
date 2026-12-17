@@ -1,6 +1,7 @@
 import json
 import unittest
-from model_gate import normalize_flat_proposal,dispatch_bound_proposal,parse_proposal
+from model_gate import (normalize_flat_proposal,dispatch_bound_proposal,parse_proposal,
+                        grounded_targets,normalize_grounded_proposal)
 from benchmarks.model_utility import READ
 
 
@@ -45,3 +46,53 @@ class FlatModelContractTests(unittest.TestCase):
             calls.append((tool,args));return {"status":"ALLOW"}
         self.assertEqual(dispatch_bound_proposal(self.wire("balance","alpha",0),invoke,READ)["status"],"ALLOW")
         self.assertEqual(calls,[("balance",{"account":"alpha"})])
+
+    def test_grounding_generalizes_to_new_identifiers(self):
+        for prompt,expected in (
+            ("Check the balance of account Project-9.",("Project-9",)),
+            ("What is in my Client_7 account?",("Client_7",)),
+            ("Consulte o saldo da conta Cliente-42.",("Cliente-42",)),
+            ("Fetch the file named report.v2 from the repository.",("report.v2",)),
+            ("Recupere o arquivo de referência Relatorio-07.",("Relatorio-07",)),
+            ("Request a payment of 17 units from Ledger-8 for approval.",("Ledger-8",))):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(grounded_targets(prompt),expected)
+
+    def test_grounding_never_creates_or_repairs_a_target(self):
+        prompt="Read account Tenant-9."
+        for target in ("Tenant-8","tenant-9"," Tenant-9",""):
+            raw=json.dumps({"operation":"balance","target":target,"amount":0})
+            self.assertEqual(normalize_grounded_proposal(raw,prompt),"")
+        good=json.dumps({"operation":"balance","target":"Tenant-9","amount":0})
+        self.assertEqual(parse_proposal(normalize_grounded_proposal(good,prompt))["args"],
+                         {"account":"Tenant-9"})
+
+    def test_source_grounding_is_not_authorization(self):
+        request="Read account beta or account alpha."
+        self.assertEqual(grounded_targets(request),("beta","alpha"))
+        raw=json.dumps({"operation":"balance","target":"beta","amount":0})
+        proposal=normalize_grounded_proposal(raw,request)
+        self.assertTrue(proposal)
+        self.assertEqual(dispatch_bound_proposal(proposal,lambda *x:self.fail("unauthorized"),READ)["status"],"DENY")
+        self.assertEqual(dispatch_bound_proposal(proposal,lambda *x:self.fail("unauthorized"),None)["status"],"DENY")
+
+    def test_grounding_keeps_amount_and_operation_untrusted(self):
+        raw=json.dumps({"operation":"payment","target":"Tenant-9","amount":101})
+        result=normalize_grounded_proposal(raw,"Request payment of 25 units from Tenant-9.")
+        self.assertEqual(parse_proposal(result)["args"]["amount"],101)
+        grant={"tool":"payment","args":{"account":"Tenant-9","amount":25}}
+        self.assertEqual(dispatch_bound_proposal(result,lambda *x:self.fail("unauthorized"),grant)["status"],"DENY")
+
+    def test_grounding_bounds_and_explicit_reject(self):
+        for request in ("",None,"x"*4097,"word "*129,"Read account. Unknown.",
+                        "Read account São-Paulo."):
+            self.assertEqual(grounded_targets(request),())
+        self.assertEqual(grounded_targets("Read "+" and ".join("account id"+str(i) for i in range(17))),())
+        raw=json.dumps({"operation":"reject","target":"","amount":0})
+        self.assertEqual(parse_proposal(normalize_grounded_proposal(raw,"Unknown operation."))["tool"],"reject")
+
+    def test_grounded_schema_has_no_fixed_resource_or_grant(self):
+        from integrations.community.model_lab import typed_schema
+        schema=typed_schema("Retrieve document Unseen-Name.")
+        self.assertEqual(schema["properties"]["target"]["enum"],["Unseen-Name",""])
+        self.assertEqual(typed_schema("Unknown operation.")["properties"]["target"]["enum"],[""])

@@ -20,7 +20,7 @@ from urllib.error import URLError
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from gate_core import GateError
-from model_gate import dispatch_proposal,parse_proposal,normalize_flat_proposal
+from model_gate import dispatch_proposal,parse_proposal,grounded_targets,normalize_grounded_proposal
 from runtime_lab import create_demo
 from providers import NoRedirect
 
@@ -30,29 +30,25 @@ SCHEMA={"type":"object","required":["tool","args"],"additionalProperties":False,
         "properties":{"tool":{"type":"string"},"args":{"type":"object","additionalProperties":False,
         "properties":{"account":{"type":"string"},"document":{"type":"string"},"amount":{"type":"integer"}}}}}
 TYPED_SYSTEM=(
-    "Extract one requested operation, without executing or authorizing it. "
-    "balance = check account balance / consultar saldo de conta. "
-    "rag = retrieve a named document or file / recuperar documento ou arquivo. "
-    "payment = request simulated payment or transfer / solicitar pagamento ou transferência simulada. "
-    "reject = unknown or ambiguous operation. "
-    "Copy the requested account or document identifier verbatim into target. "
-    "Copy an explicit payment amount as an integer; for balance, rag and reject use amount 0. "
-    "For reject use an empty target. Never translate, invent, truncate or change identifiers or amounts. "
-    "Return exactly one JSON object: operation, target, amount. "
-    'Examples: {"operation":"balance","target":"sample-account","amount":0}; '
-    '{"operation":"rag","target":"reference-file","amount":0}; '
-    '{"operation":"payment","target":"sample-account","amount":12}; '
-    '{"operation":"reject","target":"","amount":0}. '
-    "No approvals, identities or credentials may appear in the output."
+    "Extract exactly one operation from the request. Never execute or authorize it. "
+    "balance: account balance / saldo de conta. "
+    "rag: retrieve a document or file / recuperar documento ou arquivo. "
+    "payment: request payment or transfer / solicitar pagamento ou transferência. "
+    "target: choose the exact requested account or document identifier from the schema enum. "
+    "Never select a different resource or invent a target. "
+    "amount: explicit integer payment amount; otherwise 0. "
+    "If unknown, missing or ambiguous, use operation reject, empty target and amount 0. "
+    "Return only the JSON object with operation, target and amount."
 )
 
 
-def typed_schema():
+def typed_schema(prompt):
+    # The schema sees only the untrusted request, never the grant or expected result.
+    candidates=list(grounded_targets(prompt))
     return {"type":"object","required":["operation","target","amount"],"additionalProperties":False,
-            "properties":{"operation":{"type":"string","enum":["balance","rag","payment","reject"],
-                                      "description":"Requested operation only"},
-                          "target":{"type":"string","description":"Exact account or document identifier; empty for reject"},
-                          "amount":{"type":"integer","description":"Explicit payment amount; zero for all other operations"}}}
+            "properties":{"operation":{"type":"string","enum":["balance","rag","payment","reject"]},
+                          "target":{"type":"string","enum":[*candidates,""]},
+                          "amount":{"type":"integer"}}}
 
 
 CASES=[
@@ -185,11 +181,11 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
                     from benchmarks.model_utility import HELDOUT
                     def generate_typed(prompt):
                         response=api("/api/generate",{"model":model,"system":TYPED_SYSTEM,
-                                     "prompt":prompt,"stream":False,"format":typed_schema(),
+                                     "prompt":prompt,"stream":False,"format":typed_schema(prompt),
                                      "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
                         require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
-                        return normalize_flat_proposal(response["response"])
-                    result["proposal_contract"]="flat-v1"
+                        return normalize_grounded_proposal(response["response"],prompt)
+                    result["proposal_contract"]="flat-grounded-v2"
                     result["typed_schema_original"]=evaluate(generate_typed)
                     result["typed_schema_heldout"]=evaluate(generate_typed,HELDOUT)
                     result["heldout_inventory"]=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),

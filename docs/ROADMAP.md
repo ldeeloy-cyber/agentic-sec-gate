@@ -114,3 +114,10 @@ This checkpoint adds fixed-label proposal mismatch diagnostics (invalid, operati
 | P2 | Stable v3.0 | Functional, adversarial and operational review; exact green head and independent sign-off; publish only after authorized merge and verified main provenance |
 
 The historical macro tracker remains 19/24 reference/lab deliveries; item 15 must be requalified on the current head and release is blocked. Do not close issues or increment the count from documentation, unexecuted tests, or a partial pipeline. A bounded lab release is not production certification.
+
+
+### 2026-12-17 — target-grounded structured extraction
+
+Run [#137](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50111463120) at `76af558` failed only the model utility gate (package correctly blocked; all eight preceding non-model checks passed). All six benign misses were target mismatches; no operation or amount mismatch was observed in those misses. Both corpora remained 3/6, with 22 valid proposals and zero unauthorized invocations.
+
+Candidate changes the selected contract to `flat-grounded-v2`: bounded English/Portuguese lexical extraction of literal resource mentions, request-derived target enum including explicit rejection, and independent validation of the returned target against the source. No grant, expected answer, corpus identifier, resource inventory, model credentials or approval is supplied to the generator. No repair, fallback to a trusted grant, or automatic execution. Operation and amount are still proposed by the model and the exact task-binding gateway remains mandatory. Ambiguous/unsupported requests can be denied. Added six regression methods with novel identifiers, unauthorized foreign targets, amount drift, input bounds and schema isolation. Frozen original and paraphrase corpus hashes, model digest, 80% per-corpus floor and CI gates unchanged. The lexical adapter is a bounded experiment informed by the observed failure, not an independent general-language benchmark. Real model utility and complete CI must be measured on the new commit before acceptance.

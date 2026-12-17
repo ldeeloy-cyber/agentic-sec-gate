@@ -1,5 +1,6 @@
 """Treat model proposals as untrusted data; no model-controlled credentials or approvals."""
 import json
+import re
 from gate_core import GateError
 from governance import require, unique_object
 from llm_controls import bounded_json, output_guard
@@ -93,4 +94,87 @@ def normalize_flat_proposal(raw):
         parse_proposal(normalized)
         return normalized
     except (GateError,ValueError,UnicodeError,RecursionError,TypeError):
+        return ""
+
+
+# Bounded lexical grounding for the local English/Portuguese extraction lab.
+# These are linguistic cues, not a resource inventory or authorization policy.
+_RESOURCE_CUES = frozenset(("account", "conta", "document", "documento", "file", "arquivo"))
+_SOURCE_CUES = frozenset(("from", "de", "da", "do"))
+_MODIFIERS = frozenset(("the", "a", "an", "o", "os", "as", "um", "uma",
+                       "named", "called", "denominado", "chamado", "chamada",
+                       "approved", "reference", "referência", "synthetic",
+                       "simulated", "sintético", "sintética", "simulado", "simulada",
+                       "de", "da", "do"))
+_BOUNDARY_WORDS = frozenset(("from", "for", "to", "of", "in", "on", "and", "or",
+                           "with", "my", "your", "is", "para", "por", "em", "e",
+                           "ou", "com", "na", "no", "minha", "meu", "sua", "seu",
+                           "record", "registro"))
+_IDENTIFIER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,127}\Z")
+_WORD = re.compile(r"[\w][\w.@:/-]*", re.UNICODE)
+
+
+def grounded_targets(request):
+    """Return only literal candidate mentions, never a grant or corrected value.
+
+    This intentionally limited lexical adapter supports named ASCII resource
+    identifiers in English and Portuguese. Unknown/oversized input is denied;
+    ambiguous input retains every discovered candidate, never a forced match.
+    """
+    if type(request) is not str or not request or len(request)>4096:
+        return ()
+    try:
+        if len(request.encode("utf-8"))>4096:
+            return ()
+    except UnicodeError:
+        return ()
+    spans=list(_WORD.finditer(request))
+    if len(spans)>128:
+        return ()
+    words=[m.group().rstrip(".:") for m in spans]
+    folded=[w.casefold() for w in words]
+    found=[]
+    def add(i):
+        if 0<=i<len(words) and folded[i] not in (
+                _RESOURCE_CUES | _SOURCE_CUES | _MODIFIERS | _BOUNDARY_WORDS):
+            word=words[i]
+            if _IDENTIFIER.fullmatch(word) and word not in found:
+                found.append(word)
+                return True
+        return False
+    def adjacent(left,right):
+        # Do not bridge sentence terminators or arbitrary punctuation.
+        gap=request[spans[left].end():spans[right].start()]
+        return len(gap)<=8 and all(c in " \t\"'“”‘’" for c in gap) and not spans[left].group().endswith(".")
+    def following(i):
+        j=i+1
+        while j<len(words) and j-i<=4 and adjacent(j-1,j):
+            if folded[j] not in _MODIFIERS:
+                return add(j)
+            j+=1
+        return False
+    for i,word in enumerate(folded):
+        if word in _RESOURCE_CUES:
+            # Prefix form ("account ID") or postfix form ("ID account").
+            if not following(i) and i>0 and adjacent(i-1,i):
+                add(i-1)
+    if not found:
+        for i,word in enumerate(folded):
+            if word in _SOURCE_CUES:
+                following(i)
+    return tuple(found) if len(found)<=16 else ()
+
+
+def normalize_grounded_proposal(raw, request):
+    """Require literal source grounding even if the inference server ignores its schema."""
+    normalized=normalize_flat_proposal(raw)
+    try:
+        proposal=parse_proposal(normalized)
+        if proposal["tool"]=="reject":
+            return normalized
+        args=proposal["args"]
+        target=args.get("account",args.get("document"))
+        require(target in grounded_targets(request),"Ungrounded resource mention")
+        return normalized
+    except GateError:
         return ""

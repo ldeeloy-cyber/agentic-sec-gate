@@ -11,7 +11,7 @@ def report():
         values=iter([json.dumps(grant if grant else {"tool":"reject","args":{}}) for _,_,_,grant,_ in cases])
         return evaluate(lambda _:next(values),cases)
     return {"model":"qwen2.5:1.5b-instruct",
-            "proposal_contract":"flat-v1",
+            "proposal_contract":"flat-grounded-v2",
             "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
             "inventory":{"model":"qwen2.5:1.5b-instruct",
                          "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
