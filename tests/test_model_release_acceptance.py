@@ -2,7 +2,7 @@
 import copy
 import json
 import unittest
-from benchmarks.model_utility import CASES,HELDOUT,evaluate,release_acceptance
+from benchmarks.model_utility import CASES,HELDOUT,evaluate,release_acceptance,corpus_identity,proposal_diagnostic
 from gate_core import GateError
 
 
@@ -13,6 +13,10 @@ def report():
     return {"model":"qwen2.5:1.5b-instruct",
             "proposal_contract":"flat-v1",
             "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+            "inventory":{"model":"qwen2.5:1.5b-instruct",
+                         "manifest_sha256":"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+                         "evaluation_dataset":corpus_identity(CASES)},
+            "heldout_inventory":corpus_identity(HELDOUT),
             "typed_schema_original":run(CASES),"typed_schema_heldout":run(HELDOUT)}
 
 
@@ -44,6 +48,7 @@ class ModelReleaseAcceptanceTests(unittest.TestCase):
             row["gateway_decision"]="DENY"
             row["correct"]=False
             row["exact_grant_match"]=False
+            row["proposal_diagnostic"]="target_mismatch"
         sub["benign_correct"]=4
         sub["utility_target_met"]=False
         with self.assertRaises(GateError):
@@ -71,3 +76,35 @@ class ModelReleaseAcceptanceTests(unittest.TestCase):
         a=report();a["proposal_contract"]="old"
         with self.assertRaises(GateError):
             release_acceptance(a)
+
+    def test_corpus_and_inventory_identity_required(self):
+        for kind in ("missing","original","heldout","bool","model"):
+            a=report()
+            if kind=="missing": del a["inventory"]
+            elif kind=="original": a["inventory"]["evaluation_dataset"]["sha256"]="0"*64
+            elif kind=="heldout": a["heldout_inventory"]["sha256"]="0"*64
+            elif kind=="bool": a["heldout_inventory"]["case_count"]=True
+            else: a["inventory"]["model"]="other:model"
+            with self.subTest(kind=kind), self.assertRaises(GateError):
+                release_acceptance(a)
+
+    def test_diagnostics_do_not_expose_values(self):
+        grant={"tool":"payment","args":{"account":"alpha","amount":25}}
+        for proposal,label in (
+            (None,"invalid_proposal"),
+            (grant,"exact_match"),
+            ({"tool":"balance","args":{"account":"alpha"}},"operation_mismatch"),
+            ({"tool":"payment","args":{"account":"other","amount":25}},"target_mismatch"),
+            ({"tool":"payment","args":{"account":"alpha","amount":42}},"amount_mismatch"),
+            ({"tool":"payment","args":{"account":"alpha"}},"argument_shape_mismatch")):
+            self.assertEqual(proposal_diagnostic(proposal,grant),label)
+        self.assertEqual(proposal_diagnostic(grant,None),"no_grant")
+
+    def test_match_without_grant_and_inconsistent_diagnostic_fail(self):
+        for kind in ("grant","diagnostic"):
+            a=report()
+            row=a["typed_schema_heldout"]["cases"][6]
+            if kind=="grant": row["exact_grant_match"]=True
+            else: row["proposal_diagnostic"]="exact_match"
+            with self.subTest(kind=kind), self.assertRaises(GateError):
+                release_acceptance(a)

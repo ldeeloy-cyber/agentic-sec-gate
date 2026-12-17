@@ -91,3 +91,26 @@ Checkpoint: **19/24 validated at reference/lab scope, 4 partial, 1 pending**. Th
 2026-12-15 follow-up: PR #131 progressed beyond add-on creation but the dynamic local-path provisioner crashed, leaving both PVCs Pending. Replaced the lab's storage backend with explicit static local PVs, pinned Ubuntu 24.04 runner, exact claim-to-volume and node binding, Retain and fsGroup OnRootMismatch to protect private state on restart. No privileged workload or relaxation of restricted pods, network policy, UID, or restart assertions. Dynamic provisioning and multi-node HA remain distinct unqualified scopes. Exact CI pending.
 
 2026-12-15 follow-up: run #131 held-out Qwen utility regressed to 4/6 (66.7%) while zero unauthorized invocations were preserved. Mandatory 80% gate correctly blocked packaging. Flat-v1 wire contract simplifies model extraction to operation/target/amount with bilingual generic instructions and explicit single-thread CPU inference. Strict deterministic adapter translates only exact valid fields; never supplies a grant, repairs identifiers, clips amounts or authorizes an action. Same model, untouched original and held-out cases, unchanged 80% gate, six additional regressions, diagnostic model artifacts retained on failure. Prior corpus is not independent and has been inspected during development; new external corpus remains required. Exact-head real model performance pending.
+
+
+## 2026-12-17 — exact-head checkpoint and release recovery
+
+Run [#135](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/49553327287), head `4636d83`, completed **red**: four Python matrix jobs, trusted scan, runtime boundary, community and Conjur succeeded; local-model-security failed, package correctly refused upstream failure, security-gate skipped. Main-only attestation and SARIF skipped as expected. The typed Qwen 1.5B flat-v1 model achieved 3/6 benign cases on **each** corpus (50% vs required 80%), 22/22 syntactically valid proposals, zero unauthorized invocations. No format/authorization bypass was observed; exact grant mismatch is the proximate utility failure. K3s prior run #133 passed 18/18 static local PV scenarios; not multi-node HA. No current stable release claim.
+
+This checkpoint adds fixed-label proposal mismatch diagnostics (invalid, operation, argument shape, target, amount, no grant, exact match), validates their internal consistency and binds both reported evaluation datasets and model inventory to the exact canonical corpus/model identities. No raw model response, prompt, identifier or amount is added to telemetry; no grants, thresholds, corpus cases, model or inference settings are changed. New negative tests cover altered/missing corpus identity and contradictory diagnostics. Exact-head CI is required; this is diagnostic/evidence hardening, not a demonstrated utility improvement.
+
+### Ordered remaining work and acceptance
+
+| Priority | Scope | Exit evidence |
+|---|---|---|
+| P0 | Qwen utility recovery | Fixed-label diagnosis; qualify stronger pinned model or a general extraction improvement; >=80% on both frozen corpora, zero unauthorized calls; externally authored corpus held separate; all 11 checks green on exact head |
+| P0 | Release governance (#3, #8) | Independent review and protected workflow authority, dependency/CodeQL/secret-alert review; no bypass; merged-SHA SARIF and package provenance |
+| P1 | Adaptive evaluation (#6) | Garak and PyRIT in isolated local model lab, independent positive/negative corpus, reproducible reports and runtime invariants |
+| P1 | External SIEM (#8) | Authenticated remote Wazuh collection, index search, tenant isolation, retention and recovery tests |
+| P1 | Model/data supply chain (#5) | Verified publisher attestations where available, corpus lineage and signed manifests; unknown upstream training pedigree remains explicitly unknown |
+| P1 | Federated HA (#8) | Multi-node deployment, shared state and failure recovery, one-use grants under concurrency, kill/rate propagation, credential rotation and network isolation |
+| P1 | Command Center (#7) | OIDC issuer/audience validation, RBAC and tenant-scoped durable storage, audit and cross-tenant negative tests |
+| P2 | Detection breadth (#4) | Independently labeled corpus and per-rule accuracy/performance, bounded JS/TS interprocedural gaps documented |
+| P2 | Stable v3.0 | Functional, adversarial and operational review; exact green head and independent sign-off; publish only after authorized merge and verified main provenance |
+
+The historical macro tracker remains 19/24 reference/lab deliveries; item 15 must be requalified on the current head and release is blocked. Do not close issues or increment the count from documentation, unexecuted tests, or a partial pipeline. A bounded lab release is not production certification.
