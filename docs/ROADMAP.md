@@ -139,3 +139,20 @@ Lab evidence: main community 84 checks; Vault Community 12; JS/TS cross-module 6
 - [ ] Merge only after authorized approval and satisfied review/check criteria; confirm main's exact merged-SHA CI, SARIF and wheel attestation. No stable release or production sign-off at this checkpoint.
 
 Existing active ruleset was read with 11 checks bound to Actions integration ID 15368, strict checks, resolved threads, no bypass actors and zero required approvals. Desired template is a proposal, not evidence of applied settings. Stage-2/stage-3 scope is unchanged.
+
+## 2026-12-18 — independent RC4 review: prioritized remediation
+
+Reviewer @ryan-mf-eloy reviewed exact RC4 head `aee5806904af550c14db9c4f8df5f394559b68ed` in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19#pullrequestreview-6414700333). The submitted review is COMMENTED, not approved. Main ruleset 29190039 now requires one approval, latest reviewable push approval, stale approval dismissal, resolved conversations, eleven strict Actions-bound checks and no bypass.
+
+| Priority | Review finding | Candidate remediation and exit evidence |
+| --- | --- | --- |
+| P0 | Same-Pod socket restart (high) | Socket-specific exclusive lease, journal lock and owned-socket/liveness/inode checks; recover only when connection is refused. Unresolved journal intents still fail closed. Actual CRI same-Pod gateway restart test must preserve journal and stop latch. |
+| P0 | CodeQL #10/#11 | RC5 lab credential mitigation moved into RC4: remove plaintext Docker env-files and use exclusive mode-0600 tmpfs libpq files. tmpfs may swap; admin/same-UID exposure remains. Require fresh CodeQL evidence and reviewer triage; no automatic dismissal. |
+| P1 | RAG output budget | Validate every hit; bound serialized JSON to 16 KiB, preserve full documents in rank order, flag omissions, reject foreign hits even if omitted. |
+| P1 | Model postfix identifier | Recognize account balance/saldo boundary words, retain the literal predecessor; exact task binding unchanged. |
+| P1 | Audit clock and OTLP | Pair order and matching IDs validate sequence; preserve timestamp values, accept exact zero-rejection warning with redacted warning indicator; reject malformed/rejected results. |
+| P1 | K3s teardown/probe | Explicit in-container connected/blocked markers; launch failures inconclusive; confirm target listening. Best-effort namespace cleanup and unconditional server/log cleanup. |
+| P1 | Evidence fidelity | Showcase derives model read decision from supplied report only; preserve original/heldout frozen corpora and historical scores while reporting separate grounded scorable restricted outcomes and unscorable cases. |
+| P2 | Startup diagnostics | Static federated runtime failure-stage labels without config/credential values. |
+
+Exit criteria: exact new-head Linux CI and CodeQL evidence, reviewer verifies all remediation threads and provides explicit approval. Do not resolve reviewer discussions on the reviewer's behalf or merge while unresolved. Then reconcile stacked RC5 #20 and Enterprise #21 on the corrected RC4 base; re-run their own evidence and reviews. Stable GA, independent adaptive model tests (Garak/PyRIT), remote SIEM, upstream provenance and distributed HA remain outstanding. No new macro delivery count is claimed until validation.

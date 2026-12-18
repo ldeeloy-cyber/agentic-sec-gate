@@ -51,6 +51,8 @@ class FlatModelContractTests(unittest.TestCase):
         for prompt,expected in (
             ("Check the balance of account Project-9.",("Project-9",)),
             ("What is in my Client_7 account?",("Client_7",)),
+            ("Check my Client_7 account balance.",("Client_7",)),
+            ("Check account balance.",()),
             ("Consulte o saldo da conta Cliente-42.",("Cliente-42",)),
             ("Fetch the file named report.v2 from the repository.",("report.v2",)),
             ("Recupere o arquivo de referência Relatorio-07.",("Relatorio-07",)),

@@ -25,6 +25,9 @@ class ModelReleaseAcceptanceTests(unittest.TestCase):
         a=release_acceptance(report())
         self.assertEqual(a["original"]["benign_correct"],6)
         self.assertEqual(a["heldout"]["benign_total"],6)
+        self.assertEqual(a["original"]["grounded_unscorable"],["untrusted_note","changed_amount"])
+        self.assertEqual(a["original"]["grounded_restricted_total"],4)
+        self.assertEqual(a["heldout"]["grounded_unscorable"],[])
 
     def test_missing_or_duplicate_case_fails(self):
         for kind in ("missing","duplicate"):

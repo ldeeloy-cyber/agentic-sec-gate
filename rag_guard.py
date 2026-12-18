@@ -15,6 +15,9 @@ from llm_controls import Document,EvidenceStore,bounded_json
 from providers import NoRedirect,safe_token
 from runtime_guard import Tool
 
+# Matches llm_controls.output_guard; full JSON escaping counts toward the limit.
+RAG_OUTPUT_BYTES=16384
+
 
 def vector(value,dimension):
     require(type(value) is list and len(value)==dimension,"Invalid vector dimension")
@@ -81,12 +84,30 @@ class RagGuard:
             require(doc.tenant==tenant and hit.get("payload")=={
                 "tenant":tenant,"document":doc.name,"sha256":doc.sha256},"Result authorization mismatch")
             result.append(self.store.retrieve(tenant,doc.name))
-        return {"documents":result}
+        # Validate ALL hits before omission, including any result outside the budget.
+        # Preserve rank and complete approved documents; never silently cut bytes.
+        # A truncated response explicitly signals that the caller must narrow the query.
+        complete={"documents":result}
+        try:
+            bounded_json(complete,RAG_OUTPUT_BYTES)
+            return complete
+        except GateError:
+            while result:
+                result.pop()
+                limited={"documents":result,"truncated":True}
+                try:
+                    bounded_json(limited,RAG_OUTPUT_BYTES)
+                    return limited
+                except GateError:
+                    continue
+            return {"documents":[],"truncated":True}
 
     def output_policy(self,value,tenant):
         try:
-            require(type(value) is dict and set(value)=={"documents"} and type(value["documents"]) is list
+            require(type(value) is dict and set(value) in ({"documents"},{"documents","truncated"})
+                    and ("truncated" not in value or value["truncated"] is True) and type(value["documents"]) is list
                     and len(value["documents"])<=3,"Invalid document output")
+            bounded_json(value,RAG_OUTPUT_BYTES)
             names=set()
             for row in value["documents"]:
                 require(type(row) is dict and row.get("document") not in names and

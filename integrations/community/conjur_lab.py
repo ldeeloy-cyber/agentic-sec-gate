@@ -60,14 +60,11 @@ def run():
         # Generate the lab-only master key using the vendor image without network.
         master=docker("run","--rm","--network","none",IMAGES["conjur"],"data-key","generate").stdout.strip()
         need(bool(re.fullmatch(r"[A-Za-z0-9+/=]{40,100}",master)),"master key format")
-        def envfile(name,values):
-            p=root/name
-            p.write_text("\n".join(k+"="+v for k,v in values.items())+"\n")
-            p.chmod(0o600)
-            return p
-        pg=envfile("pg.env",{"POSTGRES_PASSWORD":password,"POSTGRES_HOST_AUTH_METHOD":"password"})
-        cj=envfile("conjur.env",{"DATABASE_URL":"postgres://postgres:"+password+"@database/postgres",
-                               "CONJUR_DATA_KEY":master,"CONJUR_TELEMETRY_ENABLED":"false"})
+        # Docker reads named variables from its child environment; no plaintext
+        # env-file is created and no credential value is placed in command arguments.
+        pg={"POSTGRES_PASSWORD":password,"POSTGRES_HOST_AUTH_METHOD":"password"}
+        cj={"DATABASE_URL":"postgres://postgres:"+password+"@database/postgres",
+            "CONJUR_DATA_KEY":master,"CONJUR_TELEMETRY_ENABLED":"false"}
         # Only the TLS proxy is published, on loopback. No database/API host ports.
         conf=root/"default.conf"
         conf.write_text('server {\n listen 443 ssl;\n ssl_certificate /cert.pem;\n ssl_certificate_key /key.pem;\n'
@@ -76,7 +73,8 @@ def run():
         try:
             docker("network","create","--internal",network)
             docker("run","-d","--name",names["postgres"],"--network",network,"--network-alias","database",
-                   "--env-file",pg,IMAGES["postgres"])
+                   *[flag for name in pg for flag in ("--env",name)],IMAGES["postgres"],
+                   env={**os.environ,**pg})
             for _ in range(60):
                 if docker("exec",names["postgres"],"pg_isready","-U","postgres",check=False).returncode==0:
                     break
@@ -84,7 +82,8 @@ def run():
             else:
                 raise GateError("Postgres not ready")
             docker("run","-d","--name",names["conjur"],"--network",network,"--network-alias","conjur",
-                   "--env-file",cj,IMAGES["conjur"],"server")
+                   *[flag for name in cj for flag in ("--env",name)],IMAGES["conjur"],"server",
+                   env={**os.environ,**cj})
             # A host port on an internal bridge is not portable across Docker versions.
             # Attach only the proxy to a separate ordinary bridge for loopback ingress.
             edge=prefix+"-edge"

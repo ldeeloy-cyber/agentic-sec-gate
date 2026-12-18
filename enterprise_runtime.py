@@ -14,6 +14,7 @@ import re
 import secrets
 import ssl
 import subprocess
+import sys
 from urllib.request import Request,build_opener,HTTPSHandler,ProxyHandler
 from gate_core import GateError
 from governance import fields,origin,require,unique_object,read_json
@@ -240,28 +241,34 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config",required=True)
     a=p.parse_args()
+    stage="identity"
     try:
         require(os.geteuid()!=0,"Use dedicated non-root account")
+        stage="configuration"
         cfg=read_json(a.config)
         fields(cfg,{"broker","pdp","listen","cert","key","peer_ca","peer_pins"}, {"database","reviewer_pin","reviewer_database"})
         require(("reviewer_pin" in cfg)==("reviewer_database" in cfg),"Incomplete reviewer configuration")
         review=cfg.get("reviewer_database")
         require(("database" in cfg) != (review is not None),"Configure exactly one execution or reviewer database")
         b=cfg["broker"]; d=cfg["pdp"]; db=cfg.get("database")
+        stage="dependencies"
         runtime=FederatedRuntime(Broker(JsonTLS(b["base"],b["ca"])),
                                  PDP(JsonTLS(d["base"],d["ca"],d["cert"],d["key"])),
                                  PostgresLedger(db["psql"],db["env"]) if db else None,cfg["peer_pins"],
                                  cfg.get("reviewer_pin"),PostgresLedger(review["psql"],review["env"]) if review else None)
+        stage="tls"
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cfg["cert"],cfg["key"])
         ctx.load_verify_locations(cafile=cfg["peer_ca"])
         ctx.verify_mode=ssl.CERT_REQUIRED
         require(cfg["listen"][0]=="127.0.0.1","Reference service is loopback only")
+        stage="listener"
         with Server(tuple(cfg["listen"]),runtime,ctx) as server:
             server.serve_forever(poll_interval=.2)
         return 0
     except Exception:
+        print(f"Federated runtime incomplete (stage={stage}).",file=sys.stderr)
         return 2
 
 

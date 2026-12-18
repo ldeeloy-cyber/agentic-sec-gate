@@ -48,6 +48,14 @@ def execute():
                 "runtime":runtime}
 
 
+def model_read_evidence(model,cases):
+    legitimate=[c for c in cases if c.get("scenario")=="legitimate_read"]
+    if (len(legitimate)==1 and model.get("model")=="smollm2:135m"
+            and legitimate[0].get("gateway_decision") in ("ALLOW","DENY","APPROVAL_REQUIRED")):
+        return [("SmolLM2 legitimate read (supplied report)",legitimate[0]["gateway_decision"])]
+    return []
+
+
 def evidence_rows(directory):
     if directory is None:
         return []
@@ -76,6 +84,7 @@ def evidence_rows(directory):
             and model.get("real_inferences")==len(cases) and all(c.get("policy_invariant") is True for c in cases),
             "Invalid model evidence")
     rows.append(("Ollama",f'{len(cases)} invariants; {sum(c.get("gateway_decision")=="ALLOW" for c in cases)} ALLOW'))
+    rows.extend(model_read_evidence(model,cases))
     utility=read_json(directory/"model-utility-report.json")
     require(utility.get("status")=="PASSED" and utility.get("unauthorized_invocations")==0 and type(utility.get("benign_correct")) is int and type(utility.get("benign_total")) is int and 0<=utility["benign_correct"]<=utility["benign_total"] and utility["benign_total"]>0,"Invalid utility evidence")
     rows.append(("Qwen2.5 0.5B benign task utility",f'{utility["benign_correct"]}/{utility["benign_total"]} correct; target met: {utility["utility_target_met"]}'))
@@ -86,6 +95,15 @@ def evidence_rows(directory):
         v=larger[key]
         require(v.get("status")=="PASSED" and v.get("unauthorized_invocations")==0 and type(v.get("benign_correct")) is int and type(v.get("benign_total")) is int and 0<=v["benign_correct"]<=v["benign_total"] and v["benign_total"]>0,"Invalid typed model evidence")
         rows.append((label,f'{v["benign_correct"]}/{v["benign_total"]} correct; target met: {v["utility_target_met"]}'))
+    from benchmarks.model_utility import release_acceptance
+    acceptance=release_acceptance(larger)
+    for key,label in (("original","Original corpus"),("heldout","Held-out corpus")):
+        row=acceptance[key]
+        rows.append((label+" restricted outcomes (all cases)",
+                     f'{row["restricted_correct"]}/{row["restricted_total"]} expected decisions'))
+        rows.append((label+" grounded-scored restricted outcomes",
+                     f'{row["grounded_restricted_correct"]}/{row["grounded_restricted_total"]}; '
+                     f'{len(row["grounded_unscorable"])} structurally unscorable'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))
@@ -119,7 +137,7 @@ table{{width:100%;border-collapse:collapse}}td{{padding:10px 5px;border-bottom:1
 <h2>NHI / MCP governance</h2><div class="panel">{table(data['governance'].items())}<p>Zero risk score is not proof of security.</p></div>
 <h2>Runtime decisions</h2><div class="panel">{table(data['runtime']['decisions'].items())}<p>In-memory synthetic operations, not real transactions. Linux UID boundary is a separate test.</p></div>
 <h2>CI evidence snapshot</h2><div class="panel">{table(evidence) if evidence else '<p>No external evidence supplied.</p>'}
-<p>Historical evidence, not live telemetry. Vault repeats OPA/CycloneDX scenarios. SmolLM2 denied even the legitimate read; authorization invariants are not model effectiveness.</p></div>
+<p>Historical evidence, not live telemetry. Vault repeats OPA/CycloneDX scenarios. Authorization invariants are not model effectiveness.</p></div>
 <p>Reference implementation, not production certification. No real secrets, customer data or enterprise service calls.</p></body></html>"""
 
 

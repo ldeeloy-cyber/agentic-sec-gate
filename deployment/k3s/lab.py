@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import signal
 from pathlib import Path
 import shutil
 import socket
@@ -71,6 +73,63 @@ def claim_bindings(claims):
     if actual!=expected:
         raise RuntimeError("Unexpected PVC identity")
     return actual
+
+
+# A probe launch failure is never a network denial. Only explicit outcomes
+# printed inside the trusted lab container count; refused listeners are inconclusive.
+PROBE_CODE="""import errno,socket,sys
+try:
+    socket.create_connection((sys.argv[1],8080),timeout=2).close()
+except TimeoutError:
+    print("AGENTIC_PROBE_BLOCKED")
+except OSError as exc:
+    if exc.errno not in (errno.ETIMEDOUT,errno.EHOSTUNREACH,errno.ENETUNREACH,errno.EACCES,errno.EPERM):
+        raise
+    print("AGENTIC_PROBE_BLOCKED")
+else:
+    print("AGENTIC_PROBE_CONNECTED")
+"""
+
+
+def network_probe(execute, ip):
+    result=execute("exec","runtime-0","-c","agent","--","python","-c",PROBE_CODE,ip,
+                   check=False,timeout=10)
+    outcome=result.stdout.strip()
+    if result.returncode!=0 or outcome not in ("AGENTIC_PROBE_CONNECTED","AGENTIC_PROBE_BLOCKED"):
+        raise RuntimeError("Network probe launch or outcome inconclusive")
+    return outcome=="AGENTIC_PROBE_CONNECTED"
+
+
+def shutdown_lab(binary,kubeconfig,proc,log):
+    try:
+        if kubeconfig.exists():
+            try:
+                command([binary,"kubectl","--kubeconfig",kubeconfig,"delete","namespace","agentic-lab","--wait=false"],
+                        check=False,timeout=30)
+            except (OSError,subprocess.TimeoutExpired):
+                print("K3s namespace cleanup incomplete",file=sys.stderr)
+    finally:
+        try:
+            try: os.killpg(proc.pid,signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError: pass
+                proc.wait(timeout=10)
+        finally:
+            log.close()
+
+
+def gateway_status(pod):
+    rows=[c for c in pod["status"]["containerStatuses"] if c["name"]=="gateway"]
+    if len(rows)!=1:
+        raise RuntimeError("Missing gateway status")
+    row=rows[0]
+    cid=row["containerID"]
+    if not re.fullmatch(r"containerd://[a-f0-9]{64}",cid) or type(row["restartCount"]) is not int:
+        raise RuntimeError("Unexpected gateway container status")
+    return pod["metadata"]["uid"],cid.split("://",1)[1],row["restartCount"],row.get("ready") is True
 
 
 def main():
@@ -155,9 +214,7 @@ def main():
             need("pod_security_admission_rejects_privileged",denied.returncode!=0 and "violates PodSecurity" in denied.stderr)
             ip=json.loads(n("get","pod/network-probe","-o","json").stdout)["status"]["podIP"]
             def connect():
-                return n("exec","runtime-0","-c","agent","--","python","-c",
-                         "import socket,sys; socket.create_connection((sys.argv[1],8080),timeout=2).close()",ip,
-                         check=False,timeout=10).returncode==0
+                return network_probe(n,ip)
             for _ in range(15):
                 if connect(): break
                 time.sleep(1)
@@ -168,10 +225,46 @@ def main():
                 if not connect(): break
                 time.sleep(1)
             else: raise RuntimeError("Network policy failed")
+            # Verify the target remained listening, independent of the denied peer.
+            n("exec","network-probe","--","python","-c",
+              "import socket; socket.create_connection(('127.0.0.1',8080),timeout=2).close()")
             need("default_deny_blocks_peer_network",not connect())
             need("agent_cannot_stop",request("runtime-0","agent",{"op":"stop"})=="DENY")
             need("authorized_operator_stop",request("runtime-0","operator",{"op":"stop"})=="STOPPED")
             need("stopped_runtime_denies",request("runtime-0","agent",balance)=="DENY")
+            # CRI stop from the dedicated host forces a container restart without
+            # deleting the Pod/emptyDir. The stop latch and journal must survive.
+            def pod_status():
+                return json.loads(n("get","pod/runtime-0","-o","json").stdout)
+            def state_digest():
+                p=n("exec","runtime-0","-c","gateway","--","python","-c",
+                    "from pathlib import Path; import hashlib; p=Path('/data/state'); assert (p/'STOPPED').is_file(); print(hashlib.sha256((p/'audit.jsonl').read_bytes()).hexdigest())")
+                digest=p.stdout.strip()
+                if not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise RuntimeError("Invalid journal digest")
+                return digest
+            before=gateway_status(pod_status())
+            journal_digest=state_digest()
+            command([binary,"crictl","stop","--timeout","0",before[1]],timeout=25)
+            for _ in range(90):
+                try:
+                    after=gateway_status(pod_status())
+                    if after[0]!=before[0]:
+                        raise RuntimeError("Pod changed during container restart")
+                    if after[1]!=before[1] and after[2]>before[2] and after[3]:
+                        if request("runtime-0","agent",balance)=="DENY":
+                            break
+                except (KeyError,subprocess.TimeoutExpired):
+                    pass
+                except RuntimeError as exc:
+                    if str(exc)=="Pod changed during container restart":
+                        raise
+                time.sleep(1)
+            else:
+                raise RuntimeError("Same-Pod gateway restart did not recover")
+            need("same_pod_gateway_restart_and_socket_recovery",after[0]==before[0] and after[1]!=before[1])
+            need("same_pod_journal_and_stop_latch_preserved",state_digest()==journal_digest and
+                 request("runtime-0","agent",balance)=="DENY")
             old=json.loads(n("get","pod/runtime-0","-o","json").stdout)["metadata"]["uid"]
             n("delete","pod/runtime-0","--wait=true","--timeout=60s",timeout=70)
             n("rollout","status","statefulset/runtime","--timeout=120s",timeout=130)
@@ -195,16 +288,14 @@ def main():
                     except Exception: pass
             raise
         finally:
-            # Disposable hosted VM only. Namespace and PVCs are lab-owned.
-            if kubeconfig.exists():
-                command([binary,"kubectl","--kubeconfig",kubeconfig,"delete","namespace","agentic-lab","--wait=false"],check=False,timeout=30)
-            import signal
-            try: os.killpg(proc.pid,signal.SIGTERM)
-            except ProcessLookupError: pass
-            try: proc.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid,signal.SIGKILL);proc.wait(timeout=10)
-            log.close()
+            # Preserve the original acceptance error even if cleanup also fails.
+            active_error=sys.exc_info()[0] is not None
+            try:
+                shutdown_lab(binary,kubeconfig,proc,log)
+            except Exception:
+                print("K3s process cleanup incomplete",file=sys.stderr)
+                if not active_error:
+                    raise
 
 
 if __name__=="__main__":
