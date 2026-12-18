@@ -24,7 +24,7 @@ from detection import python_findings, manifest_findings
 import hashlib
 from urllib.parse import urlsplit
 
-VERSION = "3.0.0rc4"
+VERSION = "3.0.0rc5"
 CONFIG_FILENAME = ".agentic-sec.yml"
 
 SUPPORTED_EXTENSIONS = {
