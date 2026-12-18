@@ -133,6 +133,21 @@ def gateway_status(pod):
     return pod["metadata"]["uid"],cid.split("://",1)[1],row["restartCount"],row.get("ready") is True
 
 
+def stop_gateway_container(binary,work,container_id):
+    """Use the fresh K3s VM's actual CRI endpoint, not install-script config."""
+    if not re.fullmatch(r"[a-f0-9]{64}",container_id):
+        raise RuntimeError("Unexpected gateway container ID")
+    # The standalone binary with a custom --data-dir does not install the
+    # default crictl.yaml. JSON is valid YAML; the explicit config is local
+    # to our private disposable working directory.
+    endpoint="unix:///run/k3s/containerd/containerd.sock"
+    config=work/"crictl.json"
+    with config.open("x") as f:
+        json.dump({"runtime-endpoint":endpoint,"image-endpoint":endpoint},f)
+    config.chmod(0o600)
+    command([binary,"crictl","--config",config,"stop","--timeout","0",container_id],timeout=25)
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--disposable-host",action="store_true",required=True)
@@ -255,7 +270,7 @@ def main():
                 return digest
             before=gateway_status(pod_status())
             journal_digest=state_digest()
-            command([binary,"crictl","stop","--timeout","0",before[1]],timeout=25)
+            stop_gateway_container(binary,work,before[1])
             for _ in range(90):
                 try:
                     after=gateway_status(pod_status())

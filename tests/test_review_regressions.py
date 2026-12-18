@@ -171,6 +171,18 @@ class ReviewRegressions(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 lab.network_probe(lambda *a,**k:result,"127.0.0.1")
 
+    def test_standalone_k3s_uses_explicit_cri_config(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lab,"command") as run:
+            work=Path(tmp);binary=work/"k3s"
+            lab.stop_gateway_container(binary,work,"c"*64)
+            config=work/"crictl.json"
+            endpoint="unix:///run/k3s/containerd/containerd.sock"
+            self.assertEqual(json.loads(config.read_text()),{"runtime-endpoint":endpoint,"image-endpoint":endpoint})
+            self.assertEqual(config.stat().st_mode & 0o777,0o600)
+            run.assert_called_once_with([binary,"crictl","--config",config,"stop","--timeout","0","c"*64],timeout=25)
+            with self.assertRaises(RuntimeError):
+                lab.stop_gateway_container(binary,work,"not-a-container")
+
     def test_shutdown_after_namespace_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg=Path(tmp)/"kubeconfig";cfg.touch()
