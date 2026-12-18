@@ -76,14 +76,15 @@ def claim_bindings(claims):
 
 
 # A probe launch failure is never a network denial. Only explicit outcomes
-# printed inside the trusted lab container count; refused listeners are inconclusive.
+# printed inside the trusted lab container count. TCP refusal is an explicit
+# connection failure, but is accepted post-policy only with verified live target.
 PROBE_CODE="""import errno,socket,sys
 try:
     socket.create_connection((sys.argv[1],8080),timeout=2).close()
 except TimeoutError:
     print("AGENTIC_PROBE_BLOCKED")
 except OSError as exc:
-    if exc.errno not in (errno.ETIMEDOUT,errno.EHOSTUNREACH,errno.ENETUNREACH,errno.EACCES,errno.EPERM):
+    if exc.errno not in (errno.ETIMEDOUT,errno.EHOSTUNREACH,errno.ENETUNREACH,errno.EACCES,errno.EPERM,errno.ECONNREFUSED):
         raise
     print("AGENTIC_PROBE_BLOCKED")
 else:
@@ -213,22 +214,31 @@ def main():
             denied=n("apply","--dry-run=server","-f","-",input=json.dumps(privileged),check=False)
             need("pod_security_admission_rejects_privileged",denied.returncode!=0 and "violates PodSecurity" in denied.stderr)
             ip=json.loads(n("get","pod/network-probe","-o","json").stdout)["status"]["podIP"]
-            def connect():
-                return network_probe(n,ip)
+            def connect(stage):
+                try:
+                    return network_probe(n,ip)
+                except RuntimeError as exc:
+                    raise RuntimeError("Network probe inconclusive ("+stage+")") from exc
+            def target_live():
+                actual=json.loads(n("get","pod/network-probe","-o","json").stdout)
+                if actual["status"]["podIP"]!=ip:
+                    raise RuntimeError("Network probe target IP changed")
+                n("exec","network-probe","--","python","-c",
+                  "import socket; socket.create_connection(('127.0.0.1',8080),timeout=2).close()")
             for _ in range(15):
-                if connect(): break
+                if connect("pre-policy"): break
                 time.sleep(1)
             else: raise RuntimeError("Positive network control did not connect")
             need("pre_policy_network_positive_control",True)
             n("apply","-f",HERE/"network-policy.json")
             for _ in range(20):
-                if not connect(): break
+                if not connect("post-policy"): break
                 time.sleep(1)
             else: raise RuntimeError("Network policy failed")
             # Verify the target remained listening, independent of the denied peer.
-            n("exec","network-probe","--","python","-c",
-              "import socket; socket.create_connection(('127.0.0.1',8080),timeout=2).close()")
-            need("default_deny_blocks_peer_network",not connect())
+            target_live()
+            need("default_deny_blocks_peer_network",not connect("post-policy confirmation"))
+            target_live()
             need("agent_cannot_stop",request("runtime-0","agent",{"op":"stop"})=="DENY")
             need("authorized_operator_stop",request("runtime-0","operator",{"op":"stop"})=="STOPPED")
             need("stopped_runtime_denies",request("runtime-0","agent",balance)=="DENY")
