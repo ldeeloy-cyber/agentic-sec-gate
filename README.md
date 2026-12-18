@@ -1,10 +1,14 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc4 — validated reference implementation, not production certification**
+**v3.0.0rc4 — release candidate for reference/lab use, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
-Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through deterministic static analysis, identity governance and a local runtime authorization reference implementation. The core requires no LLM API, cloud account or real credentials.
+Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through deterministic static analysis, identity governance and a local runtime authorization reference implementation. The core runs without a cloud account, hosted LLM API or real credentials. RC4 adds real, isolated community integration and local inference labs using synthetic data.
+
+## Release status
+
+RC3 remains on `main`; RC4 is under review in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The [2026-12-17 PR run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225), exact source commit [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), passed all 11 applicable required checks. No stable release or production approval is claimed. Subsequent commits need their own validation.
 
 ## Architecture
 
@@ -16,13 +20,17 @@ flowchart TD
     E --> F[Risk report / CycloneDX inventory]
     C --> G[Security Command Center]
     F --> G
-    H[Synthetic agent] --> I[Runtime Guard]
+    H[Local model / synthetic agent] --> T[Task-bound proposal validation]
+    T --> I[Runtime Guard / federated worker]
+    P[SPIRE / Keycloak / OpenBao] --> I
+    O[External OPA policy] --> I
     I --> J{Policy decision}
     J -->|Allow| K[Trusted local tool]
     J -->|Review| L[Separate approver]
     J -->|Deny| M[Audit event]
     L --> I
     K --> M
+    M --> N[OTLP / Wazuh lab]
 ```
 
 ## Quick start (Python 3.10–3.13)
@@ -52,28 +60,50 @@ python governance_cli.py --inventory labs/inventory.json --registry labs/registr
 python dashboard.py --sarif ai-sec-results.sarif --governance governance-report.json --output dashboard.html
 ```
 
-Open dashboard.html locally. The displayed counts come from actual supplied reports. Download the report bundle and installable wheel from a successful GitHub Actions run.
+Open dashboard.html locally. Counts come from actual supplied reports. Download the dashboard, consolidated showcase, installable wheel with SHA-256 and coverage report from a successful GitHub Actions run. GitHub Actions is the executed CI gate; GitLab CI, Jenkins and Azure Pipelines are reference templates, not separately qualified live pipelines.
 
 ## Modules
 
 | Module | Evidence / scope |
 | --- | --- |
-| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration, basic text heuristics |
+| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration; Semgrep CE JS/TS and bounded cross-module TypeScript compiler analysis; not whole-program soundness |
 | Framework matrix | Six framework-shaped static fixture patterns; no installed SDK execution |
 | NHI Guardian | Manifest-based identity ownership, expiry, privilege/scope validation, risk scoring and graph |
 | MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
-| Provider adapters | Read-only Vault entity and Conjur host metadata clients with mocked contracts; no live verification |
-| AI-BOM | Heuristic scanner inventory and CycloneDX 1.6 component/dependency subset |
+| Provider adapters | Live disposable OpenBao, HashiCorp Vault Community and Conjur OSS metadata, scoped access, revocation/key rotation; not enterprise vault deployment |
+| Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
+| AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; upstream training lineage and publisher attestations remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
 | Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
-| Runtime Guard | In-process authorization, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
+| Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
+| Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
+| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; independent adaptive Garak/PyRIT evaluation pending |
+| RAG Security | Live disposable Qdrant TLS/read-only credentials, tenant filter and approved document catalog integrity; synthetic documents and vectors |
+| Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; remote authenticated immutable SIEM not qualified |
+| Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; multi-node HA pending |
 | Trusted Git scan | Base-policy scan of Git blobs; exact content-bound expiring exceptions; independent workflow protection still required |
 
 ## Validation
 
 Run the full test suite and both corpora on the exact commit under review. CI tests Python 3.10–3.13, builds and installs a wheel, measures branch coverage and publishes report artifacts. Generated framework fixtures are correlated and are not a benchmark of general detection accuracy. See [validation and residual risks](docs/VALIDATION.md).
 
+## Evidence checkpoint (source commit b71a716)
+
+| Check | Observed in run #141 |
+| --- | --- |
+| Required PR jobs | 11/11 success |
+| Tests and measured selected-module combined coverage | 211 tests across Python 3.10–3.13; 91% |
+| Main community / Qdrant / Wazuh / OTLP | 84 / 11 / 15 / 5 checks |
+| systemd / single-node K3s | 10 / 18 checks |
+| Selected Qwen2.5 1.5B utility | 6/6 benign cases in each frozen corpus, above unchanged 80% floor |
+| Selected-model restricted expected outcomes | 4/6 original, 4/4 additional; zero unauthorized invocations across both corpora |
+| Observed AI/ML-BOM | 3 models, 16 files, 3 datasets; 3/3 validation checks |
+
+[Job logs and six evidence artifacts](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225). These small project-authored synthetic corpora do not establish general model robustness or independent accuracy. Main-only SARIF publication and wheel attestation were skipped as designed; they must succeed on a future authorized merged SHA. See the [roadmap](docs/ROADMAP.md) for exact-head review and remaining work.
+
 ## Documentation
+
+- [Community integrations and evidence boundaries](docs/COMMUNITY_INTEGRATIONS.md)
 
 - [Architecture, threat model and OWASP mapping](docs/THREAT_MODEL.md)
 - [Governance and provider adapters](docs/GOVERNANCE.md)
@@ -86,7 +116,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 
 ## Important boundaries
 
-No live LLM, real banking transaction, vault connection, production identity federation or distributed isolation is proven. The original gateway is in-process; RC3 adds a separate Linux service with kernel peer identity. See deployment prerequisites and residual risks before corporate adoption. GitHub ruleset settings must be applied and verified by an authorized administrator. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
+Real disposable local LLMs, identity providers, vaults and integration services have been exercised with synthetic inputs, not real banking transactions, production vaults, production identity federation or distributed HA. The dashboard is local reference software, not production OIDC/durable multitenancy. GitHub main ruleset is active with 11 required Actions-bound contexts; independent human approval must be applied and verified by an authorized administrator. Independent technical review, security and dependency findings, exact final-head CI and merged-SHA evidence remain release gates. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
 
 Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
 
@@ -100,4 +130,4 @@ A dedicated Linux Unix-domain socket service maps kernel peer UIDs to an adminis
 
 ## Community acceptance (RC4)
 
-See [Community lab](docs/COMMUNITY_INTEGRATIONS.md): live disposable OpenBao with TLS, OPA policy evaluation and CycloneDX 1.6 schema validation. CI package gate requires the community job. No real secrets or production endpoints are needed. Validation status must be checked on the exact CI run.
+See the [community integration lab](docs/COMMUNITY_INTEGRATIONS.md) for isolated, live identity, policy, runtime, model, RAG, audit and inventory acceptance. No production endpoints or real data are needed. The package gate requires successful upstream tests and integrations; validate the exact candidate commit.

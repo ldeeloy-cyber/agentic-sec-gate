@@ -1,4 +1,4 @@
-# Engineering roadmap — v3.0.0rc2 status
+# Engineering roadmap — RC4 status and historical checkpoints
 
 | Phase | Implemented and tested in reference implementation | Still required for full scope |
 | --- | --- | --- |
@@ -121,3 +121,21 @@ The historical macro tracker remains 19/24 reference/lab deliveries; item 15 mus
 Run [#137](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50111463120) at `76af558` failed only the model utility gate (package correctly blocked; all eight preceding non-model checks passed). All six benign misses were target mismatches; no operation or amount mismatch was observed in those misses. Both corpora remained 3/6, with 22 valid proposals and zero unauthorized invocations.
 
 Candidate changes the selected contract to `flat-grounded-v2`: bounded English/Portuguese lexical extraction of literal resource mentions, request-derived target enum including explicit rejection, and independent validation of the returned target against the source. No grant, expected answer, corpus identifier, resource inventory, model credentials or approval is supplied to the generator. No repair, fallback to a trusted grant, or automatic execution. Operation and amount are still proposed by the model and the exact task-binding gateway remains mandatory. Ambiguous/unsupported requests can be denied. Added six regression methods with novel identifiers, unauthorized foreign targets, amount drift, input bounds and schema isolation. Frozen original and paraphrase corpus hashes, model digest, 80% per-corpus floor and CI gates unchanged. The lexical adapter is a bounded experiment informed by the observed failure, not an independent general-language benchmark. Real model utility and complete CI must be measured on the new commit before acceptance.
+
+
+## 2026-12-17 — RC4 consolidation checkpoint
+
+Exact tested head [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), [run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225): **11/11 required PR contexts passed**, 211 tests, 91% measured combined statement/branch coverage. Package and security gate completed; main-only SARIF and attestation skipped as designed. Six evidence artifacts retained. The selected Qwen2.5 1.5B model passed the unchanged 80% gate on both frozen corpora (6/6 benign each), zero unauthorized invocations; restricted-case expected outcomes were 4/6 original and 4/4 additional, not perfect model behavior. Model utility is requalified on the named source commit, not on later commits. No independent corpus, broad robustness or production certification is asserted.
+
+Lab evidence: main community 84 checks; Vault Community 12; JS/TS cross-module 6; Semgrep 8; Qdrant 11; Wazuh 15; OTLP mTLS 5; systemd 10; K3s static local PV 18. AI/ML-BOM 3/3 checks, 3 models, 16 files and 3 evaluation datasets. Existing lab tracker remains **19/24 validated, 4 partial, 1 pending**. Multi-node HA, remote SIEM, adaptive model assessment and provenance remain partial.
+
+### Stage 1: RC4 release review
+- [x] Recover selected-model utility without lowering threshold or authorization controls on b71a716.
+- [x] Reconcile README, roadmap, changelog and integration evidence against successful source run.
+- [ ] Run all applicable CI jobs on the final consolidation head; evidence is commit-bound.
+- [ ] Appoint an independent human reviewer with Write access; verify ruleset 29190039 requires at least one independent approval, dismisses stale approvals and retains 11 Actions-bound contexts, resolved conversations, strict checks and no bypass actors.
+- [ ] Triage CodeQL findings [#10](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/code-scanning/10) and [#11](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/code-scanning/11), review dependency PRs and security/secret alerts. The two PR annotations flag generated lab credentials written to temporary env/pass files; source review shows private disposable directories and chmod after creation, not proof risk is absent. No alert dismissed.
+- [ ] Obtain independent functional, adversarial and operations review on exact final candidate; keep draft until reviewer and readiness established.
+- [ ] Merge only after authorized approval and satisfied review/check criteria; confirm main's exact merged-SHA CI, SARIF and wheel attestation. No stable release or production sign-off at this checkpoint.
+
+Existing active ruleset was read with 11 checks bound to Actions integration ID 15368, strict checks, resolved threads, no bypass actors and zero required approvals. Desired template is a proposal, not evidence of applied settings. Stage-2/stage-3 scope is unchanged.
