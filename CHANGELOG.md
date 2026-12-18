@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.0a1 (Enterprise reference candidate)
+
+- Read-only Command Center with live HTTPS token-introspection transport, pinned configured issuer origin, strict issuer/audience/access-token/expiry checks, operator-managed tenant/role membership and durable SQLite report/audit storage.
+- Local TLS, negative claim, restart, tenant isolation, revocation and fail-closed audit tests; packaged CLI and coverage entry. No production IdP or distributed HA acceptance asserted.
+- Staged pilot and operational acceptance checklist. Requires RC5 qualification first.
+
 ## 3.0.0rc5 (stable-release candidate, not GA)
 
 - Remove disposable Docker plaintext env-files; pass named variables to the Docker client via its child environment. Use exclusive mode-0600 libpq password files on a private Linux tmpfs directory, removed at teardown.

@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc5 — release candidate for reference/lab use, not production certification**
+**v3.1.0a1 — Enterprise reference candidate, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -11,6 +11,8 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 RC3 remains on `main`; RC4 is under review in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The [2026-12-17 PR run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225), exact source commit [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), passed all 11 applicable required checks. No stable release or production approval is claimed. Subsequent commits need their own validation.
 
 The stacked RC5 candidate hardens disposable credential staging and adds generated authorization regressions. See [stable release gates](docs/STABLE_RELEASE.md). RC5 evidence is not inherited from RC4; GA publication is blocked until the release gates are satisfied.
+
+This stacked Enterprise candidate adds an online token-introspection, durable SQLite tenant/RBAC and decision-audit Command Center reference. See [Enterprise pilot](docs/ENTERPRISE_PILOT.md) for setup, trust boundaries and acceptance.
 
 ## Architecture
 
@@ -76,7 +78,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
 | AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; upstream training lineage and publisher attestations remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
-| Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
+| Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
 | Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
 | LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; independent adaptive Garak/PyRIT evaluation pending |

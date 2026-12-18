@@ -1,0 +1,44 @@
+# Stage 3 — Enterprise pilot reference (v3.1.0a1)
+
+This candidate is stacked on the stable-release candidate. It is not a deployment to a customer's environment or a production security certification.
+
+## Command Center reference
+
+The original static dashboard and local token API remain unchanged. The new `agentic-enterprise-dashboard` CLI provides offline operator-managed report ingestion/membership and a loopback-only read API. It does not expose provisioning or revocation via HTTP.
+
+Create a dedicated service account and a private directory (0700, owned by that account). Provision a subject using an exact IdP subject claim, never a display name or email guessed from a user request. Use existing, validated SARIF and governance reports.
+
+```sh
+mkdir -m 700 pilot-state
+agentic-enterprise-dashboard --database pilot-state/reports.db \
+  --issuer https://id.example.test/realms/pilot provision \
+  --tenant alpha --subject opaque-subject-from-idp --role viewer \
+  --sarif results.sarif --governance governance.json
+```
+
+Configure a confidential introspection client with narrowly scoped privileges. Provide its credential securely through the pilot's secret manager/service environment, **not** via command arguments or the repository. Example configuration (replace host, issuer, endpoint and client/audience only after confirming your authorized IdP contract):
+
+```sh
+agentic-enterprise-dashboard --database pilot-state/reports.db \
+  --issuer https://id.example.test/realms/pilot serve \
+  --endpoint https://id.example.test/realms/pilot/protocol/openid-connect/token/introspect \
+  --audience agentic-dashboard --client-id agentic-introspector
+```
+
+Requires `AGENTIC_OIDC_CLIENT_SECRET`; optional `--ca-file` for a private CA. Introspection requires exact issuer, intended audience, non-expired and active access token, bearer token type and explicit access-token `typ` (Bearer or at+jwt). Validate the IdP's actual response contract before deploying; incompatible providers fail closed. Claims never provision roles or tenants. A token may belong to several explicitly provisioned tenants; membership is checked against the requested tenant and role. The read API is `GET /api/v1/alpha/summary` with an Authorization Bearer header. Use a trusted local TLS reverse proxy with request size/rate/concurrency limits and access log redaction; do not expose the raw development HTTP server.
+
+Revocation is an offline operator command using the same database/issuer and `revoke --tenant alpha --subject opaque-subject-from-idp`. Online introspection is performed for every request; outages and invalid responses deny. Reports store aggregate counts, memberships retain the trusted subject, and audit stores tenant, decision, time and hashed issuer+subject (pseudonymous, not anonymous). No tokens, raw findings or raw introspection responses are stored. The audit is local, not immutable; database administrators can modify it. SQLite is single node, with serialized membership/read/audit transactions, and storage/audit failure denies access.
+
+## Acceptance before any corporate pilot
+
+| Workstream | Evidence / outstanding gate |
+| --- | --- |
+| Scope and deployment | Written sponsor approval, test tenant and non-production data; isolated namespace/account, approved data retention, cost and rollback owner. No actual corporation has been selected. |
+| Authentication | Real approved OIDC/Keycloak introspection, TLS/mTLS ingress and network isolation; token expiry/revocation and issuer/audience negative cases; rotation and IdP outage drill. Local TLS fixture verifies transport, not a live IdP. |
+| Authorization | Independently provisioned tenant membership, role matrix, cross-tenant denial, separation of operator and service roles, review of object access. |
+| Durability | Restart, backup/restore with integrity and restricted ACLs; migrate to separately managed TLS PostgreSQL or equivalent for multi-node operations. SQLite is not HA. |
+| Availability | At least two workers and multi-node infrastructure; test node loss, network partitions, shared policy and kill/rate propagation, grant concurrency, recovery, RPO/RTO measured against sponsor-approved objectives. No cluster deployment claimed. |
+| Telemetry | Authenticated remote Wazuh/OTLP collection with redaction, tenant partition and retention controls; replay/outage/alert delivery, immutable audit retention separately validated. No remote SIEM provisioned. |
+| Red team and release | Exact-commit CI, independent real model holdout and adversarial/architecture review, prior RC5 stable release approved; no bypass. |
+
+Fail pilot acceptance if unauthorized execution or cross-tenant access occurs, or if any critical control fails closed incorrectly. Collect evidence on the tested SHA, topology and actual integration versions; do not inherit earlier lab results as production evidence.
