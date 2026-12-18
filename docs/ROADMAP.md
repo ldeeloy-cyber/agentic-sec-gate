@@ -139,3 +139,7 @@ Lab evidence: main community 84 checks; Vault Community 12; JS/TS cross-module 6
 - [ ] Merge only after authorized approval and satisfied review/check criteria; confirm main's exact merged-SHA CI, SARIF and wheel attestation. No stable release or production sign-off at this checkpoint.
 
 Existing active ruleset was read with 11 checks bound to Actions integration ID 15368, strict checks, resolved threads, no bypass actors and zero required approvals. Desired template is a proposal, not evidence of applied settings. Stage-2/stage-3 scope is unchanged.
+
+## Stage 2 / Stage 3 stacked candidate development
+
+Stage 2: see STABLE_RELEASE.md for RC5 hardening and qualification gates. Stage 3: see ENTERPRISE_PILOT.md for the v3.1 alpha Command Center implementation and pilot exit evidence. They are separate stacked review units. No macro delivery count is incremented from implementation alone; GA and production deployment remain blocked.
