@@ -21,6 +21,7 @@ from urllib.error import URLError,HTTPError
 from enterprise_runtime import JsonTLS,fingerprint,PostgresLedger
 from gate_core import GateError
 from federation import port,process,wait,need
+from integrations.community.lab_credentials import private_pgpass, memory_credentials
 
 ROOT=Path(__file__).resolve().parents[2]
 IMAGE="postgres@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd"
@@ -41,19 +42,19 @@ def setup(root,opa,base,cert,key,check):
     need(bool(psql),"psql client unavailable")
     name="agentic-pg-"+secrets.token_hex(6)
     admin_pw,worker_pw,reviewer_pw,auditor_pw=[secrets.token_hex(24) for _ in range(4)]
-    envfile=work/"db.env"
-    envfile.write_text("POSTGRES_PASSWORD="+admin_pw+"\nPOSTGRES_HOST_AUTH_METHOD=scram-sha-256\n")
-    envfile.chmod(0o600)
     command(["docker","pull",IMAGE],timeout=240)
+    credentials=memory_credentials()
+    credential_root=credentials.__enter__()
     try:
         db_cert,db_key=work/"database.pem",work/"database.key"
         command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=agentic-db",
                  "-addext","subjectAltName=IP:127.0.0.1","-keyout",db_key,"-out",db_cert])
         db_key.chmod(0o600)
         # Copy disposable server certificate into the image filesystem before startup.
-        command(["docker","create","--name",name,"-p","127.0.0.1::5432","--env-file",envfile,
+        command(["docker","create","--name",name,"-p","127.0.0.1::5432","--env","POSTGRES_PASSWORD","--env","POSTGRES_HOST_AUTH_METHOD",
                  IMAGE,"postgres","-c","ssl=on","-c","ssl_cert_file=/tmp/agentic-db.crt",
-                 "-c","ssl_key_file=/tmp/agentic-db.key","-c","ssl_min_protocol_version=TLSv1.2"])
+                 "-c","ssl_key_file=/tmp/agentic-db.key","-c","ssl_min_protocol_version=TLSv1.2"],
+                env={**os.environ,"POSTGRES_PASSWORD":admin_pw,"POSTGRES_HOST_AUTH_METHOD":"scram-sha-256"})
         # PostgreSQL accepts root-owned 0640 key accessible to the postgres group.
         # Prepare a tiny tar stream with the image's actual postgres UID/GID.
         import io,tarfile
@@ -72,9 +73,7 @@ def setup(root,opa,base,cert,key,check):
         need(bool(re.fullmatch(r"127\.0\.0\.1:\d+",addr)),"DB bind mismatch")
         dbport=addr.split(":")[1]
         def db_env(user,password):
-            pgpass=work/(user+".pgpass")
-            pgpass.write_text("127.0.0.1:"+dbport+":postgres:"+user+":"+password+"\n")
-            pgpass.chmod(0o600)
+            pgpass=private_pgpass(credential_root, dbport, user, password)
             return {"PGHOST":"127.0.0.1","PGPORT":dbport,"PGDATABASE":"postgres",
                     "PGUSER":user,"PGPASSFILE":str(pgpass),"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(db_cert)}
         admin_env=db_env("postgres",admin_pw)
@@ -276,4 +275,7 @@ def setup(root,opa,base,cert,key,check):
                     record("db_outage_fail_closed",unavailable.post("/invoke",request(outage))["status"]=="ERROR" and state(outage)=="READY")
             yield acceptance
     finally:
-        subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
+        try:
+            subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
+        finally:
+            credentials.__exit__(None,None,None)

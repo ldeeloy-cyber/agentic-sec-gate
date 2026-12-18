@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0rc5 (stable-release candidate, not GA)
+
+- Remove disposable Docker plaintext env-files; pass named variables to the Docker client via its child environment. Use exclusive mode-0600 libpq password files on a private Linux tmpfs directory, removed at teardown.
+- Add generated, project-authored authorization mutation regression and positive controls without modifying model utility thresholds, corpora or required workflow checks.
+- Explicit stable-release acceptance and independent evaluation protocol. Actual CodeQL closure, exact-head CI, independent model assessment and reviewer approval remain required.
+
 ## 3.0.0rc4 (candidate)
 
 - Live isolated OpenBao, Vault Community, Conjur OSS, SPIRE, Keycloak and OPA; federated HTTPS workers, PostgreSQL TLS, atomic single-use grants and reviewer separation.

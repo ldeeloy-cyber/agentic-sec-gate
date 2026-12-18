@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc4 — release candidate for reference/lab use, not production certification**
+**v3.0.0rc5 — release candidate for reference/lab use, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -9,6 +9,8 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 ## Release status
 
 RC3 remains on `main`; RC4 is under review in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The [2026-12-17 PR run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225), exact source commit [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), passed all 11 applicable required checks. No stable release or production approval is claimed. Subsequent commits need their own validation.
+
+The stacked RC5 candidate hardens disposable credential staging and adds generated authorization regressions. See [stable release gates](docs/STABLE_RELEASE.md). RC5 evidence is not inherited from RC4; GA publication is blocked until the release gates are satisfied.
 
 ## Architecture
 
