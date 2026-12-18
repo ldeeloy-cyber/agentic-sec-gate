@@ -33,8 +33,8 @@ def safe_token(token):
     return token
 
 
-def https_json(url, headers):
-    ctx = ssl.create_default_context()
+def https_json(url, headers, *, ca_file=None):
+    ctx = ssl.create_default_context(cafile=ca_file)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ctx))
     req = Request(url, headers={"Accept":"application/json", **headers}, method="GET")

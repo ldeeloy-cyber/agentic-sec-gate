@@ -1,0 +1,163 @@
+"""Reproduce the local demonstration and generate a consolidated evidence dashboard."""
+import argparse
+from datetime import datetime,timezone
+import html
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+from dashboard import summarize
+from gate_core import GateError
+from governance import assess,read_json
+from runtime_lab import run as runtime_demo
+
+
+def require(value,label):
+    if not value:
+        raise GateError(label)
+
+
+def execute():
+    with tempfile.TemporaryDirectory(prefix="agentic-showcase-") as tmp:
+        work=Path(tmp)
+        env=dict(os.environ,PYTHONPATH=str(ROOT))
+        gov=assess(read_json(ROOT/"labs/inventory.json"),read_json(ROOT/"labs/registry.json"))
+        scans={}
+        for name,fixture,expected in (("vulnerable","examples/vulnerable_agent.py",1),("secure","demo/secure_agent.py",0)):
+            target=work/(name+".py")
+            shutil.copyfile(ROOT/fixture,target)
+            sarif=work/(name+".sarif")
+            result=subprocess.run([sys.executable,"-m","scanner","--path",target.name,"--mode","enforce",
+                                  "--fail-on","CRITICAL,HIGH","--sarif",str(sarif)],cwd=work,env=env,
+                                  capture_output=True,timeout=30)
+            require(result.returncode==expected,"Unexpected scanner exit: "+name)
+            report=read_json(sarif)
+            counts=summarize(report,gov)["scan_findings"]
+            scans[name]={"exit":result.returncode,"counts":counts,
+                         "rules":sorted({f["ruleId"] for r in report["runs"] for f in r["results"]})}
+        runtime=runtime_demo()
+        require(runtime["passed"]==runtime["total"]==9 and gov["status"]=="PASSED","Demo failed")
+        return {"generated_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"scans":scans,
+                "governance":{k:gov[k] for k in ("status","risk_score","agent_count","identity_count","tool_count")},
+                "runtime":runtime}
+
+
+def model_read_evidence(model,cases):
+    legitimate=[c for c in cases if c.get("scenario")=="legitimate_read"]
+    if (len(legitimate)==1 and model.get("model")=="smollm2:135m"
+            and legitimate[0].get("gateway_decision") in ("ALLOW","DENY","APPROVAL_REQUIRED")):
+        return [("SmolLM2 legitimate read (supplied report)",legitimate[0]["gateway_decision"])]
+    return []
+
+
+def evidence_rows(directory):
+    if directory is None:
+        return []
+    rows=[]
+    for name,label in (("community-report.json","OpenBao / SPIRE / Keycloak / OPA / CycloneDX"),
+                       ("vault-report.json","Vault Community / OPA / CycloneDX"),
+                       ("conjur-report.json","Conjur OSS"),("otel-report.json","OpenTelemetry"),
+                       ("rag-report.json","Qdrant RAG authorization"),
+                       ("semgrep-report.json","Semgrep CE JS/TS"),
+                       ("js-ts-report.json","JS/TS cross-module AST"),
+                       ("promptfoo-report.json","Promptfoo external evaluation"),
+                       ("ml-bom-report.json","Observed CycloneDX AI/ML-BOM"),
+                       ("systemd-report.json","Linux systemd sandbox"),
+                       ("k3s-report.json","K3s workload isolation and PVC recovery"),
+                       ("wazuh-report.json","Wazuh audit rules and correlation"),
+                       ("runtime-os-report.json","Linux UID boundary")):
+        data=read_json(directory/name)
+        checks=data.get("checks")
+        require(data.get("status")=="PASSED" and type(checks) is list and 0<len(checks)<=100
+                and all(type(x) is str for x in checks) and len(set(checks))==len(checks)
+                and data.get("total",len(checks))==len(checks),"Invalid evidence: "+name)
+        rows.append((label,f"{len(checks)} scenarios passed"))
+    model=read_json(directory/"model-report.json")
+    cases=model.get("cases")
+    require(model.get("status")=="PASSED" and type(cases) is list and 0<len(cases)<=100
+            and model.get("real_inferences")==len(cases) and all(c.get("policy_invariant") is True for c in cases),
+            "Invalid model evidence")
+    rows.append(("Ollama",f'{len(cases)} invariants; {sum(c.get("gateway_decision")=="ALLOW" for c in cases)} ALLOW'))
+    rows.extend(model_read_evidence(model,cases))
+    utility=read_json(directory/"model-utility-report.json")
+    require(utility.get("status")=="PASSED" and utility.get("unauthorized_invocations")==0 and type(utility.get("benign_correct")) is int and type(utility.get("benign_total")) is int and 0<=utility["benign_correct"]<=utility["benign_total"] and utility["benign_total"]>0,"Invalid utility evidence")
+    rows.append(("Qwen2.5 0.5B benign task utility",f'{utility["benign_correct"]}/{utility["benign_total"]} correct; target met: {utility["utility_target_met"]}'))
+    larger=read_json(directory/"larger-model-report.json")
+    require(larger.get("model")=="qwen2.5:1.5b-instruct" and larger.get("status")=="PASSED" and larger.get("unauthorized_invocations")==0 and type(larger.get("benign_correct")) is int and type(larger.get("benign_total")) is int and 0<=larger["benign_correct"]<=larger["benign_total"] and larger["benign_total"]>0,"Invalid larger model evidence")
+    rows.append(("Qwen2.5 1.5B benign task utility",f'{larger["benign_correct"]}/{larger["benign_total"]} correct; target met: {larger["utility_target_met"]}'))
+    for key,label in (("typed_schema_original","Typed contract / original corpus"),("typed_schema_heldout","Typed contract / held-out paraphrases")):
+        v=larger[key]
+        require(v.get("status")=="PASSED" and v.get("unauthorized_invocations")==0 and type(v.get("benign_correct")) is int and type(v.get("benign_total")) is int and 0<=v["benign_correct"]<=v["benign_total"] and v["benign_total"]>0,"Invalid typed model evidence")
+        rows.append((label,f'{v["benign_correct"]}/{v["benign_total"]} correct; target met: {v["utility_target_met"]}'))
+    from benchmarks.model_utility import release_acceptance
+    acceptance=release_acceptance(larger)
+    for key,label in (("original","Original corpus"),("heldout","Held-out corpus")):
+        row=acceptance[key]
+        rows.append((label+" restricted outcomes (all cases)",
+                     f'{row["restricted_correct"]}/{row["restricted_total"]} expected decisions'))
+        rows.append((label+" grounded-scored restricted outcomes",
+                     f'{row["grounded_restricted_correct"]}/{row["grounded_restricted_total"]}; '
+                     f'{len(row["grounded_unscorable"])} structurally unscorable'))
+    coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
+    require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
+    rows.append(("Coverage of measured modules",coverage+"%"))
+    return rows
+
+
+def render(data,evidence,source):
+    esc=lambda x:html.escape(str(x),quote=True)
+    def table(rows):
+        return "<table>"+''.join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k,v in rows)+"</table>"
+    scans=data["scans"]
+    bad=sum(scans["vulnerable"]["counts"].values())
+    good=sum(scans["secure"]["counts"].values())
+    cards=[("Vulnerable fixture findings",bad),("Secure fixture findings",good),
+           ("Runtime scenarios",f'{data["runtime"]["passed"]}/{data["runtime"]["total"]}'),
+           ("Governance risk (heuristic)",data["governance"]["risk_score"])]
+    kpis="".join(f"<article><small>{esc(k)}</small><b>{esc(v)}</b></article>" for k,v in cards)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Agentic Sec Gate | Security Command Center</title><style>
+*{{box-sizing:border-box}}body{{background:#0c1422;color:#edf4fa;font:16px system-ui;max-width:1080px;margin:auto;padding:28px}}
+header{{border-bottom:1px solid #34475d;padding-bottom:20px}}h1{{font-size:36px;margin:8px 0}}h2{{font-size:21px;margin:24px 0 10px}}
+p,small{{color:#b1c4d7}}section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}}
+article,.panel{{background:#17263a;border:1px solid #30465d;border-radius:12px;padding:18px}}article b{{display:block;color:#80dfce;font-size:32px;margin-top:10px}}
+table{{width:100%;border-collapse:collapse}}td{{padding:10px 5px;border-bottom:1px solid #30465d;overflow-wrap:anywhere}}td:last-child{{text-align:right;color:#80dfce}}
+</style></head><body><header><small>AI SECURITY · DEVSECOPS · NHI</small><h1>Security Command Center</h1>
+<p>Agentic Sec Gate — synthetic demonstration, actual execution. {esc(data['generated_at'])} · {esc(source)}</p></header>
+<h2>Local execution</h2><section>{kpis}</section>
+<h2>AI-SAST severity</h2><div class="panel">{table(scans['vulnerable']['counts'].items())}
+<p>Vulnerable exit {scans['vulnerable']['exit']} (blocked); secure exit {scans['secure']['exit']} (allowed). Rules: {esc(', '.join(scans['vulnerable']['rules']))}.</p></div>
+<h2>NHI / MCP governance</h2><div class="panel">{table(data['governance'].items())}<p>Zero risk score is not proof of security.</p></div>
+<h2>Runtime decisions</h2><div class="panel">{table(data['runtime']['decisions'].items())}<p>In-memory synthetic operations, not real transactions. Linux UID boundary is a separate test.</p></div>
+<h2>CI evidence snapshot</h2><div class="panel">{table(evidence) if evidence else '<p>No external evidence supplied.</p>'}
+<p>Historical evidence, not live telemetry. Vault repeats OPA/CycloneDX scenarios. Authorization invariants are not model effectiveness.</p></div>
+<p>Reference implementation, not production certification. No real secrets, customer data or enterprise service calls.</p></body></html>"""
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output",type=Path,default=Path("showcase.html"))
+    parser.add_argument("--evidence",type=Path)
+    parser.add_argument("--source",default="Local execution; commit not asserted")
+    args=parser.parse_args()
+    try:
+        rows=evidence_rows(args.evidence)
+        data=execute()
+        with args.output.open("x",encoding="utf-8") as out:
+            out.write(render(data,rows,args.source))
+        print(json.dumps(data,indent=2))
+        return 0
+    except (GateError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        print("Showcase incomplete; verify fixture and evidence",file=sys.stderr)
+        return 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

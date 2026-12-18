@@ -1,0 +1,44 @@
+rules:
+  - id: agentic-js-system-taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data flows into a system instruction. Separate trusted instructions from untrusted data.
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.body.$FIELD
+        exact: true
+      - pattern: $REQ.query.$FIELD
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: new SystemMessage($DATA)
+          - focus-metavariable: $DATA
+  - id: agentic-js-tool-name-taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data selects a tool without an independent authorization binding.
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.body.$FIELD
+        exact: true
+      - pattern: $REQ.query.$FIELD
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: '$CLIENT.callTool({name: $DATA, ...})'
+          - focus-metavariable: $DATA
+  - id: agentic-js-model-execution-taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Model response reaches a dynamic code execution sink. Never execute untrusted model output.
+    mode: taint
+    pattern-sources:
+      - pattern: $MODEL.invoke(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: eval($DATA)
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern: new Function($DATA)
+          - focus-metavariable: $DATA

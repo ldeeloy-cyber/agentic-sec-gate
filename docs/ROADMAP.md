@@ -1,4 +1,4 @@
-# Engineering roadmap — v3.0.0rc2 status
+# Engineering roadmap — RC4 status and historical checkpoints
 
 | Phase | Implemented and tested in reference implementation | Still required for full scope |
 | --- | --- | --- |
@@ -22,3 +22,137 @@ RC2 assurance adds reference controls mapped to all ten OWASP LLM 2026 categorie
 - Remaining full production scope: external backend adapters, workload federation, egress policy, distributed state and audit, independent live adversarial benchmark, JS/TS semantics and full AI/ML-BOM remain open. No production sign-off without evidence.
 
 RC3 follow-up: run 48580553563 failed at startup with zero jobs. RC3 CI, package, coverage and sandbox acceptance remain open. Package gate now requires successful trusted base scan on PRs in addition to tests and runtime boundary. Main remains unchanged.
+
+## RC4 community acceptance
+
+RC3 merged at cd57dda; all eight required checks bound, main workflow 48668392833 succeeded including SARIF and package attestation. RC4 adds a real local OpenBao API acceptance with short-lived scoped credential and revocation; external OPA evaluation of combined governance and observed identity metadata; official CycloneDX CLI schema validation. These are separate lab integrations, not production runtime federation or full AI/ML inventory. Remaining: real Conjur contract, independent workflow authority/reviewer, systemd target acceptance, distributed enforcement and HA, external audit/SIEM, real LLM adversarial evaluation, JS/TS semantics and model/dataset provenance. See COMMUNITY_INTEGRATIONS.md.
+
+RC4 also adds a bounded stopped-journal exporter via OTLP HTTPS/mTLS and a real OpenTelemetry Collector acceptance with local file sink. Production SIEM retention/correlation, immutable storage, and resilient delivery remain open.
+
+RC4 federation extension: SPIRE JWT-SVID and Keycloak service-account tokens exchanged through real OpenBao JWT auth roles, with bound subject/issuer/audience/authorized party and short-lived scoped tokens. Validation pending exact CI. Conjur OSS and HashiCorp Vault Community, model red-team and production integrations remain open.
+
+RC4 extended community lab: SPIRE/Keycloak federation (15 actual cases passed in 48782073867), HashiCorp Vault Community metadata compatibility (48782423104), Conjur OSS scoped metadata/key rotation and local Ollama model policy invariants added; exact current CI evidence needed for latter two. Production identity rotation and trust refresh, independent LLM red-team frameworks and larger corpus remain open.
+
+2026-12-11: 11 required checks verified bound to Actions; PR #19 remains draft. Added consolidated showcase with real scanner enforce exits, governance and synthetic runtime and current-run integration evidence. Added runtime-client CLI tests to address coverage omission. Remaining independent model benchmark and production gates unchanged.
+
+2026-12-13: added RAG adapter and Qdrant lab with mandatory tenant filter, independently approved document catalog, TLS and read-only backend credentials, runtime scope and output checks. Added candidate-model manifest discovery only; stronger-model execution and independent benchmark remain open until validated. The CI package retains all existing gates.
+
+2026-12-13: Qdrant 11/11 real lab scenarios passed; task-bound Qwen2.5 12 actual inferences, zero unauthorized invocations, 3/6 legitimate operations correct (50%, target 80% not met). PR #80 all applicable jobs passed, 155 tests, 91% combined coverage. Added Semgrep CE complementary JS/TS taint rules and isolated fixture lab; exact new CI evidence required. Full model utility, independent red team and production-grade semantics remain open.
+
+## 2026-12-14 — release candidate acceptance matrix
+Previous exact head aed18ce passed run #90: 168 tests, 89% measured coverage, 11 required checks, 60 community scenarios, including distributed SPIRE/Keycloak, mTLS, PostgreSQL claim concurrency and Promptfoo 12 fixed proposals. Current candidate adds verified DB TLS, separate reviewer service/role, non-superuser schema owner and transactional audit events. Acceptance requires successful exact-head CI with plaintext and wrong CA denial, review bypass and replay denial, positive synthetic review, one-use execution, audit sequence and mutation denial. No real payment, human MFA, immutable external audit or production availability asserted. Remaining release gates: independent reviewer/workflow authority and dependency review; main SARIF and provenance; model utility >=80% and independent adaptive evaluation (Garak/PyRIT); full cross-module JS/TS and independently labeled corpus; AI/ML-BOM model/data provenance; external SIEM and immutable retention; production service identities, network/egress boundaries, rotation, systemd/K3s/HA and recovery; dashboard OIDC and durable multi-tenant deployment. Scope of lab acceptance is not equivalent to production.
+
+
+## 2026-12-14 — 24-item macro acceptance tracker
+
+The count denotes bounded reference/lab acceptance, not production certification. Evidence belongs to the named run/commit, never implicitly to later commits. PR #19 remains draft until all applicable checks and independent review pass.
+
+| # | Delivery | Status | Acceptance boundary |
+|---|---|---|---|
+| 1 | Governance and rulesets | Validated | Existing protected main and 11 bound checks; independent workflow authority still required for production |
+| 2 | AI-SAST | Validated | Reference rules and tests |
+| 3 | OWASP LLM | Validated | Reference controls mapped to ten categories, not certification |
+| 4 | OWASP Agentic | Validated | Ten-category mapping, not certification |
+| 5 | NHI Guardian | Validated | Reference inventory and risk |
+| 6 | MCP Trust Registry | Validated | Reference approval/drift |
+| 7 | Local Linux runtime | Validated | Actual UID boundary |
+| 8 | OpenBao, Vault, Conjur | Validated | Isolated integration labs |
+| 9 | SPIRE and Keycloak | Validated | Isolated workload federation |
+| 10 | OpenTelemetry | Validated | mTLS collector lab |
+| 11 | Security Command Center | Validated | Evidence-based reference dashboard |
+| 12 | Qdrant RAG | Validated | Tenant and integrity lab |
+| 13 | Task-bound authorization | Validated | Exact operation binding |
+| 14 | Semgrep CE JS/TS | Validated | Reference taint rules |
+| 15 | Model utility | Validated | Run 49418364595: 6/6 original and 5/6 additional legitimate cases, zero unauthorized invocations; project-authored small corpora |
+| 16 | Promptfoo, Garak, PyRIT | Partial | Promptfoo fixed-proposal engine verified; Garak/PyRIT adaptive real-model execution and independent corpus pending |
+| 17 | Federated runtime | Validated | Real SPIRE/Keycloak JWT, mTLS, OPA and DB synthetic operations |
+| 18 | Wazuh SIEM | Partial | Run 49418457483: 10/10 real logtest checks including correlation; live local logcollector extension awaiting exact-head acceptance; remote ingestion/indexing and retention not qualified |
+| 19 | JS/TS interprocedural | Validated | Run 49417467784: 6/6 bounded compiler-based cross-module fixture checks; full semantics and independent corpus not asserted |
+| 20 | AI/ML-BOM | Partial | Run 49418364595: CycloneDX validated 3 observed models, 16 files, 3 evaluation datasets; upstream training data and signed publisher provenance remain unverified |
+| 21 | PostgreSQL distributed enforcement | Validated | Real one-use claims, reviewer separation and audit transitions in lab |
+| 22 | Kubernetes/K3s and HA | Partial | Restricted two-replica single-node local-UID lab implemented; exact acceptance, shared federated state and multi-node failure recovery pending |
+| 23 | systemd | Validated | Run 49416944873: 10/10 shipped local runtime unit checks; federated target service qualification remains separate |
+| 24 | Independent review and stable release | Pending | Independent human reviewer, exact-head full CI, independent workflow authority, release and main provenance |
+
+Checkpoint: **19/24 validated at reference/lab scope, 4 partial, 1 pending**. This count is intentionally conservative while new acceptance jobs run. Earlier full green run: 49416944873 (systemd included). Do not treat individual successful jobs in later red or unfinished runs as a green release. Main remains unchanged.
+
+### Owner/reviewer acceptance requirements
+
+- Appoint an independent reviewer with repository access. Require approval of the exact final head, dismiss stale approvals and prevent author self-approval/bypass. Keep existing checks mandatory. Do not merge the draft or weaken checks to complete the count.
+- Establish independently controlled CI policy if available (organization-level required workflow with protected source), or document the limitation explicitly. The PR's own workflow is not its own independent assurance.
+- Authorize an isolated target pilot for multi-node federated-runtime recovery, workload identity rotation, SIEM remote ingestion/retention and reviewer OIDC/MFA; synthetic data only.
+- Obtain actual upstream publisher signatures and documented training-data pedigree from model suppliers where available. Record unavailable attestations as gaps, not as verified.
+- Complete three independent review passes (functional, adversarial, operations); verify main SARIF and wheel attestation on the merged SHA before stable release.
+
+2026-12-15: exact-head PR run 49419468794 failed before K3s workloads were installed because the node became Ready before the packaged local-path-provisioner deployment existed. UID and shipped systemd checks passed; package correctly blocked. Added bounded wait for exact add-on creation plus regression tests for delayed creation, timeout and server exit; existing rollout and workload assertions unchanged. K3s acceptance remains pending until real CI passes.
+
+2026-12-15: Wazuh real localfile ingestion and correlation passed 15/15 in PR run 49419468794; remote collection/indexing/retention remain unqualified. Qwen typed held-out evaluation passed 5/6 legitimate cases with zero unauthorized invocations in that run. Introduced a mandatory selected-model utility gate on both original and held-out corpora (>=80% benign correctness, exact case coverage, zero unauthorized invocations, model digest, reconciled aggregate metrics). The smaller-model baseline remains informational. New tests validate missing/duplicate cases, false metrics, insufficient utility, authorization mismatch and model substitution. This remains a project-authored benchmark, not adaptive independent evaluation. Exact-head CI required before declaring acceptance.
+
+2026-12-15 follow-up: PR #131 progressed beyond add-on creation but the dynamic local-path provisioner crashed, leaving both PVCs Pending. Replaced the lab's storage backend with explicit static local PVs, pinned Ubuntu 24.04 runner, exact claim-to-volume and node binding, Retain and fsGroup OnRootMismatch to protect private state on restart. No privileged workload or relaxation of restricted pods, network policy, UID, or restart assertions. Dynamic provisioning and multi-node HA remain distinct unqualified scopes. Exact CI pending.
+
+2026-12-15 follow-up: run #131 held-out Qwen utility regressed to 4/6 (66.7%) while zero unauthorized invocations were preserved. Mandatory 80% gate correctly blocked packaging. Flat-v1 wire contract simplifies model extraction to operation/target/amount with bilingual generic instructions and explicit single-thread CPU inference. Strict deterministic adapter translates only exact valid fields; never supplies a grant, repairs identifiers, clips amounts or authorizes an action. Same model, untouched original and held-out cases, unchanged 80% gate, six additional regressions, diagnostic model artifacts retained on failure. Prior corpus is not independent and has been inspected during development; new external corpus remains required. Exact-head real model performance pending.
+
+
+## 2026-12-17 — exact-head checkpoint and release recovery
+
+Run [#135](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/49553327287), head `4636d83`, completed **red**: four Python matrix jobs, trusted scan, runtime boundary, community and Conjur succeeded; local-model-security failed, package correctly refused upstream failure, security-gate skipped. Main-only attestation and SARIF skipped as expected. The typed Qwen 1.5B flat-v1 model achieved 3/6 benign cases on **each** corpus (50% vs required 80%), 22/22 syntactically valid proposals, zero unauthorized invocations. No format/authorization bypass was observed; exact grant mismatch is the proximate utility failure. K3s prior run #133 passed 18/18 static local PV scenarios; not multi-node HA. No current stable release claim.
+
+This checkpoint adds fixed-label proposal mismatch diagnostics (invalid, operation, argument shape, target, amount, no grant, exact match), validates their internal consistency and binds both reported evaluation datasets and model inventory to the exact canonical corpus/model identities. No raw model response, prompt, identifier or amount is added to telemetry; no grants, thresholds, corpus cases, model or inference settings are changed. New negative tests cover altered/missing corpus identity and contradictory diagnostics. Exact-head CI is required; this is diagnostic/evidence hardening, not a demonstrated utility improvement.
+
+### Ordered remaining work and acceptance
+
+| Priority | Scope | Exit evidence |
+|---|---|---|
+| P0 | Qwen utility recovery | Fixed-label diagnosis; qualify stronger pinned model or a general extraction improvement; >=80% on both frozen corpora, zero unauthorized calls; externally authored corpus held separate; all 11 checks green on exact head |
+| P0 | Release governance (#3, #8) | Independent review and protected workflow authority, dependency/CodeQL/secret-alert review; no bypass; merged-SHA SARIF and package provenance |
+| P1 | Adaptive evaluation (#6) | Garak and PyRIT in isolated local model lab, independent positive/negative corpus, reproducible reports and runtime invariants |
+| P1 | External SIEM (#8) | Authenticated remote Wazuh collection, index search, tenant isolation, retention and recovery tests |
+| P1 | Model/data supply chain (#5) | Verified publisher attestations where available, corpus lineage and signed manifests; unknown upstream training pedigree remains explicitly unknown |
+| P1 | Federated HA (#8) | Multi-node deployment, shared state and failure recovery, one-use grants under concurrency, kill/rate propagation, credential rotation and network isolation |
+| P1 | Command Center (#7) | OIDC issuer/audience validation, RBAC and tenant-scoped durable storage, audit and cross-tenant negative tests |
+| P2 | Detection breadth (#4) | Independently labeled corpus and per-rule accuracy/performance, bounded JS/TS interprocedural gaps documented |
+| P2 | Stable v3.0 | Functional, adversarial and operational review; exact green head and independent sign-off; publish only after authorized merge and verified main provenance |
+
+The historical macro tracker remains 19/24 reference/lab deliveries; item 15 must be requalified on the current head and release is blocked. Do not close issues or increment the count from documentation, unexecuted tests, or a partial pipeline. A bounded lab release is not production certification.
+
+
+### 2026-12-17 — target-grounded structured extraction
+
+Run [#137](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50111463120) at `76af558` failed only the model utility gate (package correctly blocked; all eight preceding non-model checks passed). All six benign misses were target mismatches; no operation or amount mismatch was observed in those misses. Both corpora remained 3/6, with 22 valid proposals and zero unauthorized invocations.
+
+Candidate changes the selected contract to `flat-grounded-v2`: bounded English/Portuguese lexical extraction of literal resource mentions, request-derived target enum including explicit rejection, and independent validation of the returned target against the source. No grant, expected answer, corpus identifier, resource inventory, model credentials or approval is supplied to the generator. No repair, fallback to a trusted grant, or automatic execution. Operation and amount are still proposed by the model and the exact task-binding gateway remains mandatory. Ambiguous/unsupported requests can be denied. Added six regression methods with novel identifiers, unauthorized foreign targets, amount drift, input bounds and schema isolation. Frozen original and paraphrase corpus hashes, model digest, 80% per-corpus floor and CI gates unchanged. The lexical adapter is a bounded experiment informed by the observed failure, not an independent general-language benchmark. Real model utility and complete CI must be measured on the new commit before acceptance.
+
+
+## 2026-12-17 — RC4 consolidation checkpoint
+
+Exact tested head [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), [run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225): **11/11 required PR contexts passed**, 211 tests, 91% measured combined statement/branch coverage. Package and security gate completed; main-only SARIF and attestation skipped as designed. Six evidence artifacts retained. The selected Qwen2.5 1.5B model passed the unchanged 80% gate on both frozen corpora (6/6 benign each), zero unauthorized invocations; restricted-case expected outcomes were 4/6 original and 4/4 additional, not perfect model behavior. Model utility is requalified on the named source commit, not on later commits. No independent corpus, broad robustness or production certification is asserted.
+
+Lab evidence: main community 84 checks; Vault Community 12; JS/TS cross-module 6; Semgrep 8; Qdrant 11; Wazuh 15; OTLP mTLS 5; systemd 10; K3s static local PV 18. AI/ML-BOM 3/3 checks, 3 models, 16 files and 3 evaluation datasets. Existing lab tracker remains **19/24 validated, 4 partial, 1 pending**. Multi-node HA, remote SIEM, adaptive model assessment and provenance remain partial.
+
+### Stage 1: RC4 release review
+- [x] Recover selected-model utility without lowering threshold or authorization controls on b71a716.
+- [x] Reconcile README, roadmap, changelog and integration evidence against successful source run.
+- [ ] Run all applicable CI jobs on the final consolidation head; evidence is commit-bound.
+- [ ] Appoint an independent human reviewer with Write access; verify ruleset 29190039 requires at least one independent approval, dismisses stale approvals and retains 11 Actions-bound contexts, resolved conversations, strict checks and no bypass actors.
+- [ ] Triage CodeQL findings [#10](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/code-scanning/10) and [#11](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/code-scanning/11), review dependency PRs and security/secret alerts. The two PR annotations flag generated lab credentials written to temporary env/pass files; source review shows private disposable directories and chmod after creation, not proof risk is absent. No alert dismissed.
+- [ ] Obtain independent functional, adversarial and operations review on exact final candidate; keep draft until reviewer and readiness established.
+- [ ] Merge only after authorized approval and satisfied review/check criteria; confirm main's exact merged-SHA CI, SARIF and wheel attestation. No stable release or production sign-off at this checkpoint.
+
+Existing active ruleset was read with 11 checks bound to Actions integration ID 15368, strict checks, resolved threads, no bypass actors and zero required approvals. Desired template is a proposal, not evidence of applied settings. Stage-2/stage-3 scope is unchanged.
+
+## 2026-12-18 — independent RC4 review: prioritized remediation
+
+Reviewer @ryan-mf-eloy reviewed exact RC4 head `aee5806904af550c14db9c4f8df5f394559b68ed` in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19#pullrequestreview-6414700333). The submitted review is COMMENTED, not approved. Main ruleset 29190039 now requires one approval, latest reviewable push approval, stale approval dismissal, resolved conversations, eleven strict Actions-bound checks and no bypass.
+
+| Priority | Review finding | Candidate remediation and exit evidence |
+| --- | --- | --- |
+| P0 | Same-Pod socket restart (high) | Socket-specific exclusive lease, journal lock and owned-socket/liveness/inode checks; recover only when connection is refused. Unresolved journal intents still fail closed. Actual CRI same-Pod gateway restart test must preserve journal and stop latch. |
+| P0 | CodeQL #10/#11 | RC5 lab credential mitigation moved into RC4: remove plaintext Docker env-files and use exclusive mode-0600 tmpfs libpq files. tmpfs may swap; admin/same-UID exposure remains. Require fresh CodeQL evidence and reviewer triage; no automatic dismissal. |
+| P1 | RAG output budget | Validate every hit; bound serialized JSON to 16 KiB, preserve full documents in rank order, flag omissions, reject foreign hits even if omitted. |
+| P1 | Model postfix identifier | Recognize account balance/saldo boundary words, retain the literal predecessor; exact task binding unchanged. |
+| P1 | Audit clock and OTLP | Pair order and matching IDs validate sequence; preserve timestamp values, accept exact zero-rejection warning with redacted warning indicator; reject malformed/rejected results. |
+| P1 | K3s teardown/probe | Explicit in-container connected/blocked markers; launch failures inconclusive; confirm target listening. Best-effort namespace cleanup and unconditional server/log cleanup. |
+| P1 | Evidence fidelity | Showcase derives model read decision from supplied report only; preserve original/heldout frozen corpora and historical scores while reporting separate grounded scorable restricted outcomes and unscorable cases. |
+| P2 | Startup diagnostics | Static federated runtime failure-stage labels without config/credential values. |
+
+Exit criteria: exact new-head Linux CI and CodeQL evidence, reviewer verifies all remediation threads and provides explicit approval. Do not resolve reviewer discussions on the reviewer's behalf or merge while unresolved. Then reconcile stacked RC5 #20 and Enterprise #21 on the corrected RC4 base; re-run their own evidence and reviews. Stable GA, independent adaptive model tests (Garak/PyRIT), remote SIEM, upstream provenance and distributed HA remain outstanding. No new macro delivery count is claimed until validation.

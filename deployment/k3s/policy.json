@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "principals": [
+    {
+      "uid": 10002,
+      "name": "agent",
+      "tenant": "alpha",
+      "role": "agent",
+      "scopes": [
+        "balance:read",
+        "payment:simulate",
+        "rag:read"
+      ]
+    },
+    {
+      "uid": 10004,
+      "name": "operator",
+      "tenant": "installation",
+      "role": "operator",
+      "scopes": []
+    }
+  ]
+}

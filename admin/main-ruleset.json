@@ -21,38 +21,69 @@
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 0,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
+        "required_reviewers": [],
         "require_code_owner_review": false,
-        "require_last_push_approval": false,
-        "required_review_thread_resolution": true
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": true,
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": [
+          "merge",
+          "squash",
+          "rebase"
+        ]
       }
     },
     {
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "tests (3.10)"
+            "context": "tests (3.11)",
+            "integration_id": 15368
           },
           {
-            "context": "tests (3.11)"
+            "context": "tests (3.13)",
+            "integration_id": 15368
           },
           {
-            "context": "tests (3.12)"
+            "context": "tests (3.12)",
+            "integration_id": 15368
           },
           {
-            "context": "tests (3.13)"
+            "context": "package",
+            "integration_id": 15368
           },
           {
-            "context": "security-gate"
+            "context": "security-gate",
+            "integration_id": 15368
           },
           {
-            "context": "trusted-blob-scan"
+            "context": "tests (3.10)",
+            "integration_id": 15368
           },
           {
-            "context": "package"
+            "context": "runtime-boundary",
+            "integration_id": 15368
+          },
+          {
+            "context": "trusted-blob-scan",
+            "integration_id": 15368
+          },
+          {
+            "context": "community-integrations",
+            "integration_id": 15368
+          },
+          {
+            "context": "conjur-integration",
+            "integration_id": 15368
+          },
+          {
+            "context": "local-model-security",
+            "integration_id": 15368
           }
         ]
       }
