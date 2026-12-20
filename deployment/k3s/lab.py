@@ -139,13 +139,15 @@ def stop_gateway_container(binary,work,container_id):
         raise RuntimeError("Unexpected gateway container ID")
     # The standalone binary with a custom --data-dir does not install the
     # default crictl.yaml. JSON is valid YAML; the explicit config is local
-    # to our private disposable working directory.
+    # to our private disposable working directory. Bound the RPC separately
+    # from the intentional zero-second container stop grace period; the
+    # default short client RPC can expire under runner/containerd load.
     endpoint="unix:///run/k3s/containerd/containerd.sock"
     config=work/"crictl.json"
     with config.open("x") as f:
-        json.dump({"runtime-endpoint":endpoint,"image-endpoint":endpoint},f)
+        json.dump({"runtime-endpoint":endpoint,"image-endpoint":endpoint,"timeout":20},f)
     config.chmod(0o600)
-    command([binary,"crictl","--config",config,"stop","--timeout","0",container_id],timeout=25)
+    command([binary,"crictl","--config",config,"stop","--timeout","0",container_id],timeout=35)
 
 
 def main():

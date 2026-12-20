@@ -177,9 +177,9 @@ class ReviewRegressions(unittest.TestCase):
             lab.stop_gateway_container(binary,work,"c"*64)
             config=work/"crictl.json"
             endpoint="unix:///run/k3s/containerd/containerd.sock"
-            self.assertEqual(json.loads(config.read_text()),{"runtime-endpoint":endpoint,"image-endpoint":endpoint})
+            self.assertEqual(json.loads(config.read_text()),{"runtime-endpoint":endpoint,"image-endpoint":endpoint,"timeout":20})
             self.assertEqual(config.stat().st_mode & 0o777,0o600)
-            run.assert_called_once_with([binary,"crictl","--config",config,"stop","--timeout","0","c"*64],timeout=25)
+            run.assert_called_once_with([binary,"crictl","--config",config,"stop","--timeout","0","c"*64],timeout=35)
             with self.assertRaises(RuntimeError):
                 lab.stop_gateway_container(binary,work,"not-a-container")
 
