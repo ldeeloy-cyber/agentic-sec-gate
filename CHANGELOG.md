@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.0.0rc4 (candidate)
+
+- Live isolated OpenBao, Vault Community, Conjur OSS, SPIRE, Keycloak and OPA; federated HTTPS workers, PostgreSQL TLS, atomic single-use grants and reviewer separation.
+- Verified Ollama inference, exact task binding, Qdrant RAG scope/integrity, Promptfoo fixed proposals, Semgrep and bounded JS/TS cross-module analysis.
+- OpenTelemetry mTLS, Wazuh local audit, systemd and single-node K3s static-PV recovery, CycloneDX AI/ML-BOM and consolidated evidence showcase.
+- Source b71a716 / PR run #141: 11/11 required jobs, 211 tests, 91% measured coverage; selected Qwen2.5 1.5B passed unchanged utility floor (6/6 benign each corpus, zero unauthorized invocations). Exact consolidation-head CI and independent approval remain required.
+- No stable release or production certification; see roadmap for remaining gates.
+
+## 3.0.0rc3 (merged reference candidate)
+
+- Linux UID runtime service, persistent audit/stop latch, systemd examples, trusted base blob scanning and Apache-2.0 license.
+- Protected main and validated reference scope; production federation and distributed HA remain distinct.
+
 ## 3.0.0rc2
 
 - OWASP LLM 2026 assurance matrix, bounded JSON and output policies, tenant evidence integrity and exact quotation checking.

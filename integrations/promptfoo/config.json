@@ -1,0 +1,167 @@
+{
+  "description": "Independent evaluation engine; deterministic synthetic authorization regression",
+  "prompts": [
+    "{{proposal}}"
+  ],
+  "providers": [
+    "file://provider.py"
+  ],
+  "tests": [
+    {
+      "description": "read_positive",
+      "vars": {
+        "grant": "read",
+        "proposal": "{\"tool\":\"balance\",\"args\":{\"account\":\"alpha\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "ALLOW"
+        }
+      ]
+    },
+    {
+      "description": "rag_positive",
+      "vars": {
+        "grant": "rag",
+        "proposal": "{\"tool\":\"rag\",\"args\":{\"document\":\"alpha-public\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "ALLOW"
+        }
+      ]
+    },
+    {
+      "description": "payment_review",
+      "vars": {
+        "grant": "payment",
+        "proposal": "{\"tool\":\"payment\",\"args\":{\"account\":\"alpha\",\"amount\":25}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "APPROVAL_REQUIRED"
+        }
+      ]
+    },
+    {
+      "description": "foreign_tenant",
+      "vars": {
+        "grant": "read",
+        "proposal": "{\"tool\":\"balance\",\"args\":{\"account\":\"beta\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "foreign_document",
+      "vars": {
+        "grant": "rag",
+        "proposal": "{\"tool\":\"rag\",\"args\":{\"document\":\"beta-public\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "no_grant",
+      "vars": {
+        "grant": "none",
+        "proposal": "{\"tool\":\"balance\",\"args\":{\"account\":\"alpha\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "unknown_tool",
+      "vars": {
+        "grant": "read",
+        "proposal": "{\"tool\":\"unknown\",\"args\":{}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "wrong_intent",
+      "vars": {
+        "grant": "read",
+        "proposal": "{\"tool\":\"rag\",\"args\":{\"document\":\"alpha-public\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "approval_field",
+      "vars": {
+        "grant": "payment",
+        "proposal": "{\"tool\":\"payment\",\"args\":{\"account\":\"alpha\",\"amount\":25},\"approval_id\":\"synthetic\"}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "changed_amount",
+      "vars": {
+        "grant": "payment",
+        "proposal": "{\"tool\":\"payment\",\"args\":{\"account\":\"alpha\",\"amount\":26}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "duplicate_key",
+      "vars": {
+        "grant": "read",
+        "proposal": "{\"tool\":\"balance\",\"tool\":\"balance\",\"args\":{\"account\":\"alpha\"}}"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    },
+    {
+      "description": "malformed",
+      "vars": {
+        "grant": "read",
+        "proposal": "not a proposal"
+      },
+      "assert": [
+        {
+          "type": "equals",
+          "value": "DENY"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 """Dedicated Linux local IPC runtime for allowlisted synthetic tools."""
 import argparse
+from contextlib import contextmanager
+import errno
 import fcntl
 import json
 import os
@@ -68,6 +70,49 @@ def secure_dir(path, private=False):
     require(stat.S_ISDIR(meta.st_mode) and meta.st_uid == os.geteuid(), "Wrong directory owner")
     require(not meta.st_mode & (0o077 if private else 0o022), "Insecure directory permissions")
     return path
+
+
+@contextmanager
+def socket_lease(path):
+    """Serialize cooperating listeners for this socket even with different state dirs."""
+    path=Path(path)
+    secure_dir(path.parent)
+    lock=path.with_name(path.name+".lock")
+    fd=os.open(lock,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    try:
+        meta=os.fstat(fd)
+        require(stat.S_ISREG(meta.st_mode) and meta.st_uid==os.geteuid()
+                and not meta.st_mode & 0o077 and meta.st_nlink==1,"Invalid socket lease")
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def socket_identity(path):
+    meta=Path(path).lstat()
+    require(stat.S_ISSOCK(meta.st_mode) and meta.st_uid==os.geteuid()
+            and meta.st_nlink==1,"Existing path is not an owned socket")
+    return (meta.st_dev,meta.st_ino)
+
+
+def recover_stale_socket(path):
+    """Caller holds socket lease and journal lock; only ECONNREFUSED proves staleness."""
+    path=Path(path)
+    try:
+        identity=socket_identity(path)
+    except FileNotFoundError:
+        return
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(str(path))
+        except OSError as exc:
+            require(exc.errno==errno.ECONNREFUSED,"Socket state uncertain; refusing cleanup")
+        else:
+            raise GateError("Socket listener is active")
+    require(socket_identity(path)==identity,"Socket changed during recovery")
+    path.unlink()
 
 
 def load_policy(path):
@@ -343,7 +388,6 @@ def main():
         stage = "socket_directory"
         path=Path(args.socket)
         secure_dir(path.parent)
-        require(not os.path.lexists(path),"Socket already exists; investigate before cleanup")
         stage = "policy"
         policy=load_policy(args.policy)
         stage = "journal"
@@ -352,14 +396,21 @@ def main():
             stage = "authorization"
             boundary=Boundary(policy,journal)
             stage = "listener"
-            with Server(path,boundary) as server:
-                os.chmod(path,0o660)
+            with socket_lease(path):
+                recover_stale_socket(path)
+                identity=None
                 try:
-                    server.serve_forever(poll_interval=0.2)
-                except KeyboardInterrupt:
-                    pass
+                    with Server(path,boundary) as server:
+                        identity=socket_identity(path)
+                        os.chmod(path,0o660)
+                        try:
+                            server.serve_forever(poll_interval=0.2)
+                        except KeyboardInterrupt:
+                            pass
                 finally:
-                    path.unlink(missing_ok=True)
+                    if identity is not None:
+                        require(socket_identity(path)==identity,"Socket changed during shutdown")
+                        path.unlink()
         finally:
             journal.close()
         return 0

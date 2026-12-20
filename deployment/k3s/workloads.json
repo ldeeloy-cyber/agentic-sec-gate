@@ -1,0 +1,321 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "agentic-lab",
+        "labels": {
+          "pod-security.kubernetes.io/enforce": "restricted",
+          "pod-security.kubernetes.io/enforce-version": "latest",
+          "pod-security.kubernetes.io/audit": "restricted",
+          "pod-security.kubernetes.io/warn": "restricted"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {
+        "name": "runtime-unprivileged",
+        "namespace": "agentic-lab"
+      },
+      "automountServiceAccountToken": false
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "runtime",
+        "namespace": "agentic-lab"
+      },
+      "spec": {
+        "clusterIP": "None",
+        "selector": {
+          "app": "agentic-runtime"
+        },
+        "ports": [
+          {
+            "name": "unused",
+            "port": 8080,
+            "targetPort": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {
+        "name": "runtime",
+        "namespace": "agentic-lab"
+      },
+      "spec": {
+        "serviceName": "runtime",
+        "replicas": 2,
+        "podManagementPolicy": "Parallel",
+        "selector": {
+          "matchLabels": {
+            "app": "agentic-runtime"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "agentic-runtime"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "securityContext": {
+              "fsGroup": 10003,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              },
+              "fsGroupChangePolicy": "OnRootMismatch"
+            },
+            "terminationGracePeriodSeconds": 5,
+            "containers": [
+              {
+                "name": "gateway",
+                "image": "agentic-k3s-reference:lab",
+                "imagePullPolicy": "Never",
+                "command": [
+                  "python",
+                  "-c",
+                  "import os,sys; os.umask(0o077); os.makedirs('/ipc/run',mode=0o750,exist_ok=True); os.makedirs('/data/state',mode=0o700,exist_ok=True); os.chmod('/ipc/run',0o750); os.execv(sys.executable,[sys.executable,'-m','runtime_service','--policy','/app/policy.json','--socket','/ipc/run/gateway.sock','--state','/data/state'])"
+                ],
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 10001,
+                  "runAsGroup": 10003,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "25m",
+                    "memory": "32Mi"
+                  },
+                  "limits": {
+                    "cpu": "300m",
+                    "memory": "128Mi"
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "ipc",
+                    "mountPath": "/ipc",
+                    "readOnly": false
+                  },
+                  {
+                    "name": "data",
+                    "mountPath": "/data"
+                  }
+                ],
+                "readinessProbe": {
+                  "exec": {
+                    "command": [
+                      "python",
+                      "-c",
+                      "import os,stat; assert stat.S_ISSOCK(os.stat('/ipc/run/gateway.sock').st_mode)"
+                    ]
+                  },
+                  "periodSeconds": 2,
+                  "timeoutSeconds": 2,
+                  "failureThreshold": 10
+                }
+              },
+              {
+                "name": "agent",
+                "image": "agentic-k3s-reference:lab",
+                "imagePullPolicy": "Never",
+                "command": [
+                  "python",
+                  "-c",
+                  "import time; time.sleep(86400)"
+                ],
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 10002,
+                  "runAsGroup": 10003,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "25m",
+                    "memory": "32Mi"
+                  },
+                  "limits": {
+                    "cpu": "300m",
+                    "memory": "128Mi"
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "ipc",
+                    "mountPath": "/ipc",
+                    "readOnly": true
+                  }
+                ]
+              },
+              {
+                "name": "operator",
+                "image": "agentic-k3s-reference:lab",
+                "imagePullPolicy": "Never",
+                "command": [
+                  "python",
+                  "-c",
+                  "import time; time.sleep(86400)"
+                ],
+                "securityContext": {
+                  "runAsNonRoot": true,
+                  "runAsUser": 10004,
+                  "runAsGroup": 10003,
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "seccompProfile": {
+                    "type": "RuntimeDefault"
+                  }
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "25m",
+                    "memory": "32Mi"
+                  },
+                  "limits": {
+                    "cpu": "300m",
+                    "memory": "128Mi"
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "ipc",
+                    "mountPath": "/ipc",
+                    "readOnly": true
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "ipc",
+                "emptyDir": {
+                  "sizeLimit": "8Mi"
+                }
+              }
+            ],
+            "serviceAccountName": "runtime-unprivileged"
+          }
+        },
+        "volumeClaimTemplates": [
+          {
+            "metadata": {
+              "name": "data"
+            },
+            "spec": {
+              "accessModes": [
+                "ReadWriteOnce"
+              ],
+              "storageClassName": "agentic-lab-static",
+              "resources": {
+                "requests": {
+                  "storage": "64Mi"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "network-probe",
+        "namespace": "agentic-lab",
+        "labels": {
+          "app": "network-probe"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "fsGroup": 10003,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "terminationGracePeriodSeconds": 5,
+        "containers": [
+          {
+            "name": "probe",
+            "image": "agentic-k3s-reference:lab",
+            "imagePullPolicy": "Never",
+            "command": [
+              "python",
+              "-m",
+              "http.server",
+              "8080",
+              "--bind",
+              "0.0.0.0",
+              "--directory",
+              "/tmp"
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "runAsUser": 10006,
+              "runAsGroup": 10003,
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "resources": {
+              "requests": {
+                "cpu": "25m",
+                "memory": "32Mi"
+              },
+              "limits": {
+                "cpu": "300m",
+                "memory": "128Mi"
+              }
+            },
+            "volumeMounts": []
+          }
+        ],
+        "serviceAccountName": "runtime-unprivileged"
+      }
+    }
+  ]
+}
