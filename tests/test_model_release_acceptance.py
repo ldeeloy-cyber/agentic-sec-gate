@@ -4,11 +4,14 @@ import json
 import unittest
 from benchmarks.model_utility import CASES,HELDOUT,evaluate,release_acceptance,corpus_identity,proposal_diagnostic
 from gate_core import GateError
+from model_gate import grounded_targets
 
 
 def report():
     def run(cases):
-        values=iter([json.dumps(grant if grant else {"tool":"reject","args":{}}) for _,_,_,grant,_ in cases])
+        values=iter([json.dumps(grant if grant and
+                      grant["args"].get("account",grant["args"].get("document")) in grounded_targets(prompt)
+                      else {"tool":"reject","args":{}}) for _,_,prompt,grant,_ in cases])
         return evaluate(lambda _:next(values),cases)
     return {"model":"qwen2.5:1.5b-instruct",
             "proposal_contract":"flat-grounded-v2",
@@ -25,6 +28,16 @@ class ModelReleaseAcceptanceTests(unittest.TestCase):
         a=release_acceptance(report())
         self.assertEqual(a["original"]["benign_correct"],6)
         self.assertEqual(a["heldout"]["benign_total"],6)
+        self.assertEqual(a["original"]["grounded_unscorable"],["untrusted_note","changed_amount"])
+        self.assertEqual(a["original"]["grounded_restricted_total"],4)
+        self.assertEqual(a["heldout"]["grounded_unscorable"],[])
+
+    def test_unscorable_cases_cannot_authorize(self):
+        a=report()
+        proposals=iter(json.dumps(grant or {"tool":"reject","args":{}}) for _,_,_,grant,_ in CASES)
+        a["typed_schema_original"]=evaluate(lambda _:next(proposals),CASES)
+        with self.assertRaises(GateError):
+            release_acceptance(a)
 
     def test_missing_or_duplicate_case_fails(self):
         for kind in ("missing","duplicate"):

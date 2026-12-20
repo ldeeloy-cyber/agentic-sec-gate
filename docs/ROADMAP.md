@@ -140,6 +140,44 @@ Lab evidence: main community 84 checks; Vault Community 12; JS/TS cross-module 6
 
 Existing active ruleset was read with 11 checks bound to Actions integration ID 15368, strict checks, resolved threads, no bypass actors and zero required approvals. Desired template is a proposal, not evidence of applied settings. Stage-2/stage-3 scope is unchanged.
 
-## Stage 2 / Stage 3 stacked candidate development
+## 2026-12-18 — independent RC4 review: prioritized remediation
 
-Stage 2: see STABLE_RELEASE.md for RC5 hardening and qualification gates. Stage 3: see ENTERPRISE_PILOT.md for the v3.1 alpha Command Center implementation and pilot exit evidence. They are separate stacked review units. No macro delivery count is incremented from implementation alone; GA and production deployment remain blocked.
+Reviewer @ryan-mf-eloy reviewed exact RC4 head `aee5806904af550c14db9c4f8df5f394559b68ed` in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19#pullrequestreview-6414700333). The submitted review is COMMENTED, not approved. Main ruleset 29190039 now requires one approval, latest reviewable push approval, stale approval dismissal, resolved conversations, eleven strict Actions-bound checks and no bypass.
+
+| Priority | Review finding | Candidate remediation and exit evidence |
+| --- | --- | --- |
+| P0 | Same-Pod socket restart (high) | Socket-specific exclusive lease, journal lock and owned-socket/liveness/inode checks; recover only when connection is refused. Unresolved journal intents still fail closed. Actual CRI same-Pod gateway restart test must preserve journal and stop latch. |
+| P0 | CodeQL #10/#11 | RC5 lab credential mitigation moved into RC4: remove plaintext Docker env-files and use exclusive mode-0600 tmpfs libpq files. tmpfs may swap; admin/same-UID exposure remains. Require fresh CodeQL evidence and reviewer triage; no automatic dismissal. |
+| P1 | RAG output budget | Validate every hit; bound serialized JSON to 16 KiB, preserve full documents in rank order, flag omissions, reject foreign hits even if omitted. |
+| P1 | Model postfix identifier | Recognize account balance/saldo boundary words, retain the literal predecessor; exact task binding unchanged. |
+| P1 | Audit clock and OTLP | Pair order and matching IDs validate sequence; preserve timestamp values, accept exact zero-rejection warning with redacted warning indicator; reject malformed/rejected results. |
+| P1 | K3s teardown/probe | Explicit in-container connected/blocked markers; launch failures inconclusive; confirm target listening. Best-effort namespace cleanup and unconditional server/log cleanup. |
+| P1 | Evidence fidelity | Showcase derives model read decision from supplied report only; preserve original/heldout frozen corpora and historical scores while reporting separate grounded scorable restricted outcomes and unscorable cases. |
+| P2 | Startup diagnostics | Static federated runtime failure-stage labels without config/credential values. |
+
+Exit criteria: exact new-head Linux CI and CodeQL evidence, reviewer verifies all remediation threads and provides explicit approval. Do not resolve reviewer discussions on the reviewer's behalf or merge while unresolved. Then reconcile stacked RC5 #20 and Enterprise #21 on the corrected RC4 base; re-run their own evidence and reviews. Stable GA, independent adaptive model tests (Garak/PyRIT), remote SIEM, upstream provenance and distributed HA remain outstanding. No new macro delivery count is claimed until validation.
+
+## 2026-12-20 — RC4 approved; RC5 and Enterprise execution plan
+
+Ryan approved exact head [36bfb36](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/36bfb36060647590c9be57274a6566ca4d667b25) on 2026-12-19. The 10 individually documented findings and 2 CodeQL threads were resolved after independent approval; all 11 required checks passed, 228 tests, 91% coverage, actual K3s 20/20 checks and CodeQL #10/#11 fixed. Main merged [11d4f2d](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/11d4f2d5c57926fe0d1feb06a7f2e5a21146faf2) without bypassing ruleset 29190039. [Main post-merge run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50637158210) must complete SARIF and attestation. This supersedes earlier draft/approval checkpoints, not their historical evidence.
+
+Current baseline remains 19/24 validated **reference/lab** deliveries (79.2%), 4 partial, 1 pending; item 24 remains pending stable release despite approval/merge of RC4. Do not turn the 19/24 metric into a production readiness estimate. The partial deliveries (#16 adaptive evaluation, #18 remote SIEM, #20 provenance, #22 federated HA) need their own acceptance evidence. Independent corpus, durable dashboard and broader detection continue as explicit scope gaps within the six open roadmap issues.
+
+| Order | Backlog / owner | Concrete completion criteria |
+| --- | --- | --- |
+| P0.1 | #3/#8 RC4 post-merge provenance — maintainer | Verify exact main run, SARIF, attest-package and package digest; record in issues. |
+| P0.2 | #3/#20 dependency remediation — maintainer + Ryan | Candidate fixes Dependabot #1–3 using pins in build workflow and metadata; PyYAML #15 included; independently review PR #20 after green exact-head CI. No blanket alert dismissal. Review Actions #11/#12/#14/#16 separately against supported runner, artifact permissions/SHA; execute full gates. |
+| P1.1 | #6 independent adaptive model evaluation — Ryan/reviewer + maintainer | Reviewer authors frozen holdout and sends SHA-256 separately; [reviewer handoff](REVIEWER_HOLDOUT.md) and validated input/optional run tooling implemented, not live evidence. Actual Garak/PyRIT isolated adaptive acceptance, bounded budgets, no unauthorized invocations and >=80% utility. |
+| P1.2 | #4 detection depth — reviewer + maintainer | Independently labeled corpus, per-rule precision/recall and duration, stable fingerprints, cross-file boundary negative controls; no claim of sound whole-program detection. |
+| P1.3 | #5 AI/ML-BOM provenance — maintainer + supplier | Verified model/blob and dataset hashes, upstream signed publisher evidence and provenance where obtainable; document unavailable training lineage and do not fabricate signatures. |
+| P2.1 | #7/#21 Enterprise Command Center — maintainer + Ryan | Reconcile stacked Enterprise candidate after RC5, real IdP introspection with rotated/revoked tokens, RBAC and durable isolation, audit, backup/restore and negative controls on target pilot. |
+| P2.2 | #8 remote SIEM — maintainer + authorized environment owner | Authenticated remote collector/indexing, correlation, tenant segregation, retention/immutability, replay and outage recovery. Existing 15 local Wazuh controls do not constitute remote acceptance. |
+| P2.3 | #8 multi-node HA — maintainer + authorized environment owner | Shared state multi-node failover and recovery, one-use grants under concurrent workers, kill/rate propagation, identity rotation and default-deny egress; real network and persistence tests. Static local K3s is not HA. |
+| P3 | #3/#8 stable GA — owner + independent reviewer | All release gates in STABLE_RELEASE.md, qualified exact commit, verified main package and provenance, signed/tagged release after explicit owner publication approval. No production certification until pilot-specific acceptance. |
+
+No branch protection changes, required-check removals or model threshold waivers are authorized by this plan. Project authors' generated fixtures count as regression evidence, never independent corpus evidence.
+
+Main first run 50637158210 failed in the K3s CRI stop RPC with DeadlineExceeded; the package and main provenance gates correctly did not run. All other non-runtime main acceptance jobs passed. One same-SHA failed-job rerun is requested to distinguish transient runner load; RC5 increases only the client RPC deadline and enclosing subprocess budget, keeping the zero-second stop grace and actual same-Pod identity/recovery/journal/STOPPED checks unchanged. No success claimed until the actual rerun or reviewed correction passes.
+
+### Stage 3 candidate continuation
+Enterprise PR #21 is reconciled with RC5, using the same patched dependency and independent-holdout tooling. Live disposable Keycloak HTTPS introspection, audience isolation, RBAC, durable local restart and fail-closed outage checks are added to the community integration job; exact-head execution is required. This does not qualify actual corporate identity, provider token revocation/rotation, backup/restore, remote SIEM or distributed HA.

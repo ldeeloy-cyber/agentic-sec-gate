@@ -34,7 +34,7 @@ Revocation is an offline operator command using the same database/issuer and `re
 | Workstream | Evidence / outstanding gate |
 | --- | --- |
 | Scope and deployment | Written sponsor approval, test tenant and non-production data; isolated namespace/account, approved data retention, cost and rollback owner. No actual corporation has been selected. |
-| Authentication | Real approved OIDC/Keycloak introspection, TLS/mTLS ingress and network isolation; token expiry/revocation and issuer/audience negative cases; rotation and IdP outage drill. Local TLS fixture verifies transport, not a live IdP. |
+| Authentication | Real approved OIDC/Keycloak introspection, TLS/mTLS ingress and network isolation; token expiry/revocation and issuer/audience negative cases; rotation and IdP outage drill. New disposable Keycloak lab exercises real HTTPS introspection, audience isolation, tampered-token and untrusted-CA denial, separate offline memberships, local restart, member revocation and outage denial. Exact CI evidence required. Corporate IdP token rotation/revocation, ingress and tenant-specific deployment remain unqualified. |
 | Authorization | Independently provisioned tenant membership, role matrix, cross-tenant denial, separation of operator and service roles, review of object access. |
 | Durability | Restart, backup/restore with integrity and restricted ACLs; migrate to separately managed TLS PostgreSQL or equivalent for multi-node operations. SQLite is not HA. |
 | Availability | At least two workers and multi-node infrastructure; test node loss, network partitions, shared policy and kill/rate propagation, grant concurrency, recovery, RPO/RTO measured against sponsor-approved objectives. No cluster deployment claimed. |
