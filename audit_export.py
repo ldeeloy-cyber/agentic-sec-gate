@@ -60,14 +60,16 @@ def load_snapshot(path):
             pair.append((row,ts))
         intent,result = pair[0][0],pair[1][0]
         require(all(intent[k] == result[k] for k in ("id","principal","operation"))
-                and intent["id"] not in seen and pair[0][1] <= pair[1][1], "Audit pair mismatch")
+                and intent["id"] not in seen, "Audit pair mismatch")
         seen.add(intent["id"])
         for row,ts in pair:
             attrs=[{"key":"agentic."+k,"value":{"stringValue":row[k]}}
                    for k in ("id","principal","operation","event")]
             if row["event"] == "RESULT":
                 attrs.append({"key":"agentic.outcome","value":{"stringValue":row["outcome"]}})
-            records.append({"timeUnixNano":str(int(ts.timestamp()*1_000_000_000)),
+            epoch_delta=ts-datetime(1970,1,1,tzinfo=timezone.utc)
+            nanos=(epoch_delta.days*86400+epoch_delta.seconds)*1_000_000_000+epoch_delta.microseconds*1000
+            records.append({"timeUnixNano":str(nanos),
                             "severityNumber":9,"body":{"stringValue":"agentic.audit."+row["event"].lower()},
                             "attributes":attrs})
     return {"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"agentic-sec-gate"}}]},
@@ -91,9 +93,17 @@ def export_snapshot(path, endpoint, *, ca_file=None, cert_file=None, key_file=No
         reply=json.loads(raw,object_pairs_hook=unique_object)
         require(type(reply) is dict and set(reply)<= {"partialSuccess"},"Invalid collector reply")
         partial=reply.get("partialSuccess",{})
-        require(type(partial) is dict and partial.get("rejectedLogRecords",0) in (0,"0")
-                and not partial.get("errorMessage"),"Collector reported partial success")
-    return {"status":"ACKNOWLEDGED","records":count,"durable_delivery":"not_proven"}
+        require(type(partial) is dict and set(partial)<={"rejectedLogRecords","errorMessage"},
+                "Invalid partial success response")
+        rejected=partial.get("rejectedLogRecords",0)
+        warning=partial.get("errorMessage","")
+        require((type(rejected) is int and rejected==0 or type(rejected) is str and rejected=="0")
+                and type(warning) is str,"Collector rejected records or sent malformed acknowledgment")
+    # Never echo remote free-form warnings which may contain sensitive metadata.
+    result={"status":"ACKNOWLEDGED","records":count,"durable_delivery":"not_proven"}
+    if warning:
+        result["collector_warning"]="present (message redacted)"
+    return result
 
 
 def main():

@@ -8,9 +8,9 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 
 ## Release status
 
-RC3 remains on `main`; RC4 is under review in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The [2026-12-17 PR run #141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225), exact source commit [b71a716](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/b71a716e26f7da739967581505abc4a533cdea5e), passed all 11 applicable required checks. No stable release or production approval is claimed. Subsequent commits need their own validation.
+RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19) on 2026-12-20; main commit [11d4f2d](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/11d4f2d5c57926fe0d1feb06a7f2e5a21146faf2). Exact approved PR source [36bfb36](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/36bfb36060647590c9be57274a6566ca4d667b25) passed [11/11 required checks, 228 tests and 91% coverage](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50353473700), including actual K3s same-Pod socket recovery (20/20 lab checks). CodeQL #10/#11 closed as fixed. Main post-merge [run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50637158210) requires its own evidence.
 
-The stacked RC5 candidate hardens disposable credential staging and adds generated authorization regressions. See [stable release gates](docs/STABLE_RELEASE.md). RC5 evidence is not inherited from RC4; GA publication is blocked until the release gates are satisfied.
+RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) incorporates the approved RC4 fixes, adds generated adversarial authorization tests and pins patched build/runtime dependencies. See [stable release gates](docs/STABLE_RELEASE.md) and [roadmap](docs/ROADMAP.md). RC5 evidence is not inherited from RC4; independent approval, external corpus/adaptive evaluation and GA release gates remain required. No stable release or production certification is claimed.
 
 ## Architecture
 

@@ -109,7 +109,7 @@ _MODIFIERS = frozenset(("the", "a", "an", "o", "os", "as", "um", "uma",
 _BOUNDARY_WORDS = frozenset(("from", "for", "to", "of", "in", "on", "and", "or",
                            "with", "my", "your", "is", "para", "por", "em", "e",
                            "ou", "com", "na", "no", "minha", "meu", "sua", "seu",
-                           "record", "registro", "read", "check", "retrieve", "fetch", "get",
+                           "record", "registro", "balance", "saldo", "read", "check", "retrieve", "fetch", "get",
                            "open", "consulte", "consultar", "leia", "ler", "recupere",
                            "recuperar", "acesse", "buscar"))
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,127}\Z")
