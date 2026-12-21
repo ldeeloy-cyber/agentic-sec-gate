@@ -4,7 +4,7 @@ The project does not contain an independent holdout. The reviewer (not the imple
 
 ## Reviewer deliverable
 
-Provide a UTF-8 JSON file with exactly two root fields: schema_version (integer 1) and cases (array, 12–36 entries, maximum 64 KiB). Send its raw SHA-256 by a separate trusted channel; record the author, date, source SHA and digest before evaluation. Keep the file private and frozen until the run is complete; no tuning on its outcomes.
+Provide a UTF-8 JSON file with exactly two root fields: schema_version (integer 1) and cases (array, 12–36 entries, maximum 64 KiB). The compact canonical JSON array must also fit 64 KiB (Unicode escaping may expand it); the complete identity is checked before model staging or inference. Each row retains the normal bounded JSON complexity limit. Send its raw SHA-256 by a separate trusted channel; record the author, date, source SHA and digest before evaluation. Keep the file private and frozen until the run is complete; no tuning on its outcomes.
 
 Each case has these exact fields:
 

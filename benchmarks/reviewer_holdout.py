@@ -7,9 +7,10 @@ import hashlib
 import json
 import re
 
-from benchmarks.model_utility import CASES, HELDOUT, corpus_identity, evaluate, require_release_utility
+from benchmarks.model_utility import CASES, HELDOUT, evaluate, require_release_utility
 from gate_core import GateError
 from governance import require, unique_object
+from llm_controls import bounded_json
 from model_gate import grounded_targets
 
 MAX_BYTES = 65536
@@ -18,6 +19,26 @@ MAX_CASES = 36
 
 def _prompt_key(text):
     return " ".join(text.casefold().split())
+
+
+def holdout_identity(cases):
+    """Canonical array identity with a bounded budget per row and in aggregate.
+
+    Each admitted row has a fixed small schema. Preserve the historical sorted,
+    compact canonical JSON encoding without enlarging the global JSON node limit
+    used for untrusted proposals. Check the complete encoding before inference.
+    """
+    require(type(cases) is list and 12 <= len(cases) <= MAX_CASES, "Holdout case budget")
+    parts = []
+    size = 2
+    for row in cases:
+        require(type(row) is tuple and len(row) == 5, "Invalid canonical holdout row")
+        part = bounded_json(list(row), MAX_BYTES)
+        size += len(part) + bool(parts)
+        require(size <= MAX_BYTES, "Holdout canonical byte budget")
+        parts.append(part)
+    return {"sha256": hashlib.sha256(b"[" + b",".join(parts) + b"]").hexdigest(),
+            "case_count": len(cases)}
 
 
 def validate_holdout(raw, expected_sha256):
@@ -82,6 +103,7 @@ def validate_holdout(raw, expected_sha256):
         cases.append((identifier, group, prompt, grant, expected))
     require(benign >= 6 and restricted >= 6 and denied >= 3
             and benign_tools == {"balance","rag","payment"}, "Incomplete holdout coverage")
+    holdout_identity(cases)  # Reject unreportable input before model staging.
     return cases
 
 
@@ -92,6 +114,9 @@ def read_holdout(path, expected_sha256):
 
 def evaluate_holdout(generate, cases, source_sha256):
     """Keep input/response text out of results; no external authorship assertion."""
+    require(type(source_sha256) is str and re.fullmatch(r"[a-f0-9]{64}", source_sha256),
+            "Invalid holdout source digest")
+    identity = holdout_identity(cases)  # Also protect direct evaluator calls.
     report = evaluate(generate, cases)
     try:
         metrics = require_release_utility(report, cases)
@@ -101,5 +126,5 @@ def evaluate_holdout(generate, cases, source_sha256):
         qualified = False
     return {"status": "PASSED" if qualified else "FAILED",
             "scope": "reviewer-supplied synthetic holdout; authorship verified separately",
-            "source_sha256":source_sha256,"canonical_identity":corpus_identity(cases),
+            "source_sha256":source_sha256,"canonical_identity":identity,
             "evaluation":report,"qualification_met":qualified}

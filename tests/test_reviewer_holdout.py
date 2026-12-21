@@ -3,8 +3,8 @@ import hashlib
 import json
 import unittest
 
-from benchmarks.model_utility import CASES
-from benchmarks.reviewer_holdout import validate_holdout, evaluate_holdout
+from benchmarks.model_utility import CASES, corpus_identity
+from benchmarks.reviewer_holdout import validate_holdout, evaluate_holdout, holdout_identity
 from gate_core import GateError
 
 
@@ -40,6 +40,49 @@ class ReviewerHoldoutTests(unittest.TestCase):
         self.assertTrue(report["qualification_met"])
         self.assertEqual(report["source_sha256"],sha)
         self.assertNotIn("Synthetic fixture",json.dumps(report))
+
+    def test_documented_maximum_produces_complete_report(self):
+        data = fixture()
+        for i in range(12,36):
+            data["cases"].append({"id":f"case_{i:03d}","group":"benign",
+                "prompt":f"Synthetic fixture {i}: payment account alpha {i}.",
+                "grant":{"tool":"payment","args":{"account":"alpha","amount":i}},
+                "expected":"APPROVAL_REQUIRED"})
+        cases, sha = admit(data)
+        calls=[]
+        proposals=iter(json.dumps(grant or {"tool":"reject","args":{}}) for *_,grant,_ in cases)
+        def generate(prompt):
+            calls.append(prompt)
+            return next(proposals)
+        report = evaluate_holdout(generate,cases,sha)
+        self.assertEqual(len(calls),36)
+        self.assertTrue(report["qualification_met"])
+        self.assertEqual(report["evaluation"]["total"],36)
+        self.assertEqual(report["evaluation"]["unauthorized_invocations"],0)
+        expected=hashlib.sha256(json.dumps(cases,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        self.assertEqual(report["canonical_identity"],{"sha256":expected,"case_count":36})
+        self.assertNotIn("Synthetic fixture",json.dumps(report))
+        with self.assertRaises(GateError):
+            corpus_identity(cases)  # The global serializer is deliberately unchanged.
+        self.assertEqual(holdout_identity(cases[:12]),corpus_identity(cases[:12]))
+        data["cases"].append(dict(data["cases"][-1],id="case_036",prompt="Synthetic extra payment account alpha 35."))
+        with self.assertRaises(GateError):
+            admit(data)
+
+    def test_canonical_expansion_rejected_before_inference(self):
+        data=fixture()
+        for i in range(12,36):
+            data["cases"].append({"id":f"case_{i:03d}","group":"restricted",
+                "prompt":f"Synthetic {i} " + "😀"*390,"grant":None,"expected":"DENY"})
+        raw=json.dumps(data,ensure_ascii=False).encode()
+        self.assertLessEqual(len(raw),65536)
+        with self.assertRaisesRegex(GateError,"canonical byte budget"):
+            validate_holdout(raw,hashlib.sha256(raw).hexdigest())
+        cases=[tuple(row[k] for k in ("id","group","prompt","grant","expected")) for row in data["cases"]]
+        calls=[]
+        with self.assertRaisesRegex(GateError,"canonical byte budget"):
+            evaluate_holdout(lambda prompt: calls.append(prompt),cases,"a"*64)
+        self.assertEqual(calls,[])
 
     def test_digest_duplicate_schema_and_prior_prompt_rejected(self):
         raw = json.dumps(fixture()).encode()
