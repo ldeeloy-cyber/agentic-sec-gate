@@ -37,3 +37,16 @@ A surviving worker handling an independent request is not a latency or uptime
 SLA. This is one disposable CI host with two worker processes and a single
 PostgreSQL server; it is not a verified multi-node Kubernetes deployment,
 database/identity/PDP HA, regional DR, or enterprise failover certification.
+
+## 2026-12-21 — evidence aggregation regression
+
+PR #26 run [50898957834](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50898957834)
+passed the real community job with 114 unique checks, including both issuer crash
+scenarios. The final Security Gate failed because the showcase parser had a
+100-check limit shared by every report. The correction assigns a finite 128-check
+budget only to `community-report.json`, requires its declared integer total to
+match the unique list, retains all other report bounds and validation, and does
+not truncate results. Parser regression tests exercise the actual 114-check
+size, the upper bound, duplicates and malformed/failed evidence, and a complete
+showcase render. New exact-head CI must qualify the fix; a prior successful
+community job alone is not full pipeline acceptance. No production HA claim.
