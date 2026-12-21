@@ -32,4 +32,4 @@ class BuildDependencyTests(unittest.TestCase):
         pins = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
         self.assertEqual(set(re.findall(r'"([^"]+)"', declared)), set(pins))
         versions = dict(pin.split("==") for pin in pins)
-        self.assertGreaterEqual(tuple(map(int, versions["PyYAML"].split("."))), (6, 0, 4))
+        self.assertGreaterEqual(tuple(map(int, versions["PyYAML"].split("."))), (6, 0, 5))
