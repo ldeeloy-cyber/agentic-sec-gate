@@ -86,7 +86,7 @@ jobs:
         run: |
           sudo "$(command -v python)" deployment/k3s/lab.py --disposable-host > k3s-report.json
           cat k3s-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-os-evidence
           path: |
@@ -138,7 +138,7 @@ jobs:
         run: |
           python integrations/community/otel_lab.py --collector "$RUNNER_TEMP/community/collector" > otel-report.json
           cat otel-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: community-integration-evidence
           path: |
@@ -166,7 +166,7 @@ jobs:
         run: |
           python integrations/community/conjur_lab.py > conjur-report.json
           cat conjur-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: conjur-integration-evidence
           path: conjur-report.json
@@ -212,7 +212,7 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/cdx-ml"
           python integrations/community/ml_bom_lab.py --cdx "$RUNNER_TEMP/cdx-ml" --output ai-ml-bom.cdx.json > ml-bom-report.json
           cat ml-bom-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: local-model-security-evidence
@@ -277,7 +277,7 @@ jobs:
           "$RUNNER_TEMP/agentic-package/bin/agentic-audit-export" --help
           "$RUNNER_TEMP/agentic-package/bin/agentic-federated-runtime" --help
       - run: sha256sum dist/*.whl > dist/SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agentic-sec-gate-wheel
           path: |
@@ -331,7 +331,7 @@ jobs:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python integrations/community/showcase.py --evidence showcase-evidence --source "$SOURCE_SHA / run $GITHUB_RUN_ID" --output showcase.html > showcase-report.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: agentic-sec-gate-reports
