@@ -63,7 +63,7 @@ def acceptance(path, issuer, cert, credential, finance_token, other_token, forei
     with sqlite3.connect(recovered_path) as db:
         check("dashboard_restore_evidence",db.execute("SELECT count(*) FROM reports").fetchone()==(2,) and
               db.execute("SELECT count(*) FROM access_events").fetchone()==(8,))
-    recovered.provision("beta",other,"admin",SARIF,GOVERNANCE)
+    recovered.grant_membership("beta",other,"admin")
     check("dashboard_restore_reprovision_only",recovered.access(other_token,"beta","admin")["scan_total"]==1 and
           recovered.access(finance_token,"alpha") is None)
     # Check a still-authorized principal after the real provider process exits.

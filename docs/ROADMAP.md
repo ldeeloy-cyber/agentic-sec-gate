@@ -203,3 +203,27 @@ P0.1: exact main push run [50878122809](https://github.com/ldeeloy-cyber/agentic
 ## P2.2 — Authenticated SIEM reference extension (2026-12-21)
 
 Separate draft on Enterprise candidate: real loopback mTLS receiver process, operator certificate pins mapped to tenant/exporter, exact bounded result metadata, atomic SQLite insert/replay conflict rejection, tenant-scoped pseudonymous projection, persistent idempotence after process restart. Six targeted tests and seventeen transport checks with actual synthetic runtime events passed locally. Pinned Wazuh live manager acceptance now tests correlation on committed projections. Exact-head container CI and independent review are required. Separate-host pilot, authenticated indexer, remote search/retention/immutability, reliable downstream reconciliation and multi-node HA remain open. No change to 19/24 reference acceptance baseline or mandatory gates.
+
+
+## 2026-12-21 — solo-maintainer integration checkpoint
+
+RC5 PR [#20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) merged to protected main at [0e2a3d05](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/0e2a3d05cfc15219eb0feefb072415b347cfc26e), after independent approval of exact head c9e5932 and 11/11 required checks (run 50889341501, 239 tests). The remaining holdout-scope clarification was documented and resolved as a maintainer disposition, not an assertion that the reviewer approved new code. The main tree matches the approved RC5 source. Post-merge exact-main SARIF and attestation must be verified separately.
+
+The integrated v3.1 alpha candidate combines the exact independently approved original feature heads below in a new branch. Their previous approvals and green runs are historical evidence, not approval or CI for the new combined commit.
+
+| Source PR | Reference implementation | Approved head / exact PR run |
+| --- | --- | --- |
+| #21 | Durable Enterprise Command Center and live Keycloak | 3959f65 / 50889422026 |
+| #23 | Independently supplied detection evaluation harness | 16da386 / 50890123365 |
+| #24 | mTLS intake, durable ACK/replay and live Wazuh correlation | 3966538 / 50897240189 |
+| #25 | Model provenance verification reference | 8209c23 / 50897843427 |
+| #26 | Two-worker reference failover and observed community evidence | f268e87 / 50904364342 |
+
+Follow-ups in this integrated candidate: reject previous smoke prompts as well as utility prompts; provide offline membership-only recovery for existing dashboard tenants without replacing reports; accept the journal principal grammar in SIEM while retaining strict certificate-bound tenant/exporter validation. Tests are maintainer-authored regression evidence. No additional reviewer request is made. A new combined SHA requires its own CI and protected-main approval before integration; ruleset unchanged. Use the following solo-maintainer order:
+
+1. P0 — Verify RC5 main-only evidence and Dependabot/CodeQL state, including the patched runtime/build pins. Run all eleven CI checks on integrated candidate; no successful gate inferred from its parents.
+2. P1 — Run reproducible local model adaptive and detection evaluations; maintain distinct regression versus separately authored corpus evidence. Verify model publisher signatures and dataset lineage where available; unknowns stay unknown.
+3. P2 — Validate remote collector/indexing and immutable retention, real multi-node HA and target IdP/dashboard recovery in an authorized pilot. Local TLS, Wazuh and two-worker tests have bounded reference scope.
+4. P3 — Reconcile exact release evidence, documented residual risks and explicit owner publication authorization. Independent acceptance gates remain required by policy; never misrepresent automated tests as human review, independent corpus or production validation.
+
+Baseline 19/24 validated reference-scope deliveries, 4 partial and 1 pending. Update the count only once the matching acceptance requirements are evidenced; no new GA or production readiness estimate.

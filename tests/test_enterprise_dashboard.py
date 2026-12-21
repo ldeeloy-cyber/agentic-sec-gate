@@ -3,6 +3,7 @@ from pathlib import Path
 import sqlite3
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -116,8 +117,24 @@ class EnterpriseDashboardTests(unittest.TestCase):
             with sqlite3.connect(restored) as db:
                 self.assertEqual(db.execute("SELECT decision FROM access_events ORDER BY event_id").fetchall(),[("ALLOW",),("DENY",)])
                 self.assertEqual(db.execute("SELECT count(*) FROM reports").fetchone(),(1,))
-            recovered.provision("alpha","alice","viewer",SARIF,GOV)
-            self.assertIsNotNone(recovered.access(TOKEN,"alpha"))
+            with sqlite3.connect(restored) as db:
+                original = db.execute("SELECT * FROM reports").fetchall()
+                audit = db.execute("SELECT * FROM access_events").fetchall()
+            cmd = [sys.executable, "-m", "enterprise_dashboard", "--database", str(restored),
+                   "--issuer", ISSUER, "grant-membership", "--subject", "alice",
+                   "--role", "viewer", "--tenant"]
+            self.assertEqual(subprocess.run([*cmd,"unknown"],capture_output=True).returncode,2)
+            with self.assertRaises(GateError):
+                recovered.grant_membership("alpha","alice","owner")
+            with self.assertRaises(GateError):
+                recovered.grant_membership("alpha","invalid subject","admin")
+            self.assertEqual(subprocess.run([*cmd,"alpha"],capture_output=True).returncode,0)
+            with sqlite3.connect(restored) as db:
+                self.assertEqual(db.execute("SELECT * FROM reports").fetchall(),original)
+                self.assertEqual(db.execute("SELECT * FROM access_events").fetchall(),audit)
+                self.assertEqual(db.execute("SELECT tenant,role FROM memberships").fetchall(),[("alpha","viewer")])
+            self.assertEqual(recovered.access(TOKEN,"alpha")["scan_total"],1)
+            self.assertIsNone(recovered.access(TOKEN,"alpha","admin"))
             self.assertIsNone(recovered.access(TOKEN,"beta"))
             self.assertIsNone(store.access(TOKEN,"alpha"))
 

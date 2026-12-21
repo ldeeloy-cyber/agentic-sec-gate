@@ -18,6 +18,8 @@ import sys
 from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from governance import IDENT as JOURNAL_IDENTIFIER
+
 MAX_BODY = 512 * 1024
 MAX_EVENTS = 500
 MAX_STORED = 20000
@@ -107,7 +109,8 @@ def validate_batch(raw):
                 and row["operation"] in OPERATIONS and row["outcome"] in OUTCOMES
                 and NANOS.fullmatch(row["time_unix_nano"])
                 and int(row["time_unix_nano"]) >= 1577836800000000000)
-        label(row["principal"])
+        # Principal is stopped-journal metadata, not a certificate-derived label.
+        require(JOURNAL_IDENTIFIER.fullmatch(row["principal"]), "Invalid journal principal")
         seen.add(row["id"])
     return data["events"]
 

@@ -41,7 +41,15 @@ agentic-enterprise-dashboard --database pilot-state/recovered.db \
   --sha256 SHA256_FROM_SEPARATE_TRUSTED_BACKUP_RECORD
 ```
 
-Record the returned source digest separately from the backup and protect both under operator controls. Backups include pseudonymous subject/membership and audit metadata; never publish them, and use approved encrypted storage/retention. The operation checks private regular files, a 32 MiB budget, reference schema, SQLite integrity and foreign keys. Restore verifies the exact source digest and clears **all** memberships; it preserves report summaries and historic audit decisions, but cannot grant access until an operator explicitly re-provisions current approved membership. Never restore historical authorization automatically. Output is staged privately, then published to a new path without overwriting an existing database. Do not serve temporary recovery staging files. External authorization, retention, concurrent writers, immutable audit, encrypted storage, disaster recovery objectives and multi-node failover require independent target-environment qualification; this is not a production recovery solution.
+Record the returned source digest separately from the backup and protect both under operator controls. Backups include pseudonymous subject/membership and audit metadata; never publish them, and use approved encrypted storage/retention. The operation checks private regular files, a 32 MiB budget, reference schema, SQLite integrity and foreign keys. Restore verifies the exact source digest and clears **all** memberships; it preserves report summaries and historic audit decisions, but cannot grant access until an operator explicitly re-provisions current approved membership. Re-grant a verified current subject against an existing recovered tenant without supplying or replacing the old reports:
+
+```sh
+agentic-enterprise-dashboard --database pilot-state/recovered.db \
+  --issuer https://id.example.test/realms/pilot grant-membership \
+  --tenant alpha --subject VERIFIED_SUBJECT --role viewer
+```
+
+This offline command only changes the membership row; it rejects unknown report tenants and invalid subjects/roles, and preserves reports and existing decision history. Never restore historical authorization automatically. Output is staged privately, then published to a new path without overwriting an existing database. Do not serve temporary recovery staging files. External authorization, retention, concurrent writers, immutable audit, encrypted storage, disaster recovery objectives and multi-node failover require independent target-environment qualification; this is not a production recovery solution.
 
 ## Acceptance before any corporate pilot
 

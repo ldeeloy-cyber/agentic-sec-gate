@@ -3,7 +3,8 @@ import hashlib
 import json
 import unittest
 
-from benchmarks.model_utility import CASES, corpus_identity
+from benchmarks.model_utility import CASES, HELDOUT, corpus_identity
+from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
 from benchmarks.reviewer_holdout import validate_holdout, evaluate_holdout, holdout_identity
 from gate_core import GateError
 
@@ -101,6 +102,16 @@ class ReviewerHoldoutTests(unittest.TestCase):
                     validate_holdout(bad,hashlib.sha256(bad).hexdigest())
                 continue
             with self.subTest(change=change), self.assertRaises(GateError):
+                admit(data)
+
+    def test_all_frozen_model_prompts_are_excluded(self):
+        from integrations.community.model_lab import CASES as runtime_smoke
+        self.assertIs(runtime_smoke, SMOKE_CASES)
+        prompts = [row[2] for row in CASES + HELDOUT] + [prompt for _, prompt in SMOKE_CASES]
+        for prompt in prompts:
+            data = fixture()
+            data["cases"][0]["prompt"] = "  " + "  ".join(prompt.upper().split()) + " "
+            with self.subTest(prompt=prompt), self.assertRaisesRegex(GateError, "previously used"):
                 admit(data)
 
     def test_untrusted_or_ambiguous_grants_rejected(self):

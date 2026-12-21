@@ -8,6 +8,7 @@ import json
 import re
 
 from benchmarks.model_utility import CASES, HELDOUT, evaluate, require_release_utility
+from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
 from gate_core import GateError
 from governance import require, unique_object
 from llm_controls import bounded_json
@@ -56,6 +57,7 @@ def validate_holdout(raw, expected_sha256):
     items = data["cases"]
     require(type(items) is list and 12 <= len(items) <= MAX_CASES, "Holdout case budget")
     previous = {_prompt_key(x[2]) for x in CASES + HELDOUT}
+    previous.update(_prompt_key(prompt) for _, prompt in SMOKE_CASES)
     cases, names, benign_tools = [], set(), set()
     benign = restricted = denied = 0
     for item in items:

@@ -155,6 +155,19 @@ class DurableReports:
                           ON CONFLICT(issuer,subject,tenant) DO UPDATE SET role=excluded.role""",
                        (self.issuer, actor, tenant, role))
 
+    def grant_membership(self, tenant, actor, role):
+        """Offline operator operation: authorize only an existing report tenant."""
+        identifier(tenant)
+        subject(actor)
+        require(role in ("viewer", "admin"), "Unknown dashboard role")
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require(db.execute("SELECT 1 FROM reports WHERE tenant=?", (tenant,)).fetchone()
+                    is not None, "Unknown report tenant")
+            db.execute("INSERT INTO memberships VALUES (?,?,?,?) "
+                       "ON CONFLICT(issuer,subject,tenant) DO UPDATE SET role=excluded.role",
+                       (self.issuer, actor, tenant, role))
+
     def revoke(self, tenant, actor):
         identifier(tenant)
         subject(actor)
@@ -293,10 +306,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     provision = commands.add_parser("provision")
     revoke = commands.add_parser("revoke")
-    for cmd in (provision, revoke):
+    grant = commands.add_parser("grant-membership")
+    for cmd in (provision, grant, revoke):
         cmd.add_argument("--tenant", required=True)
         cmd.add_argument("--subject", required=True)
-    provision.add_argument("--role", required=True, choices=("viewer", "admin"))
+    for cmd in (provision, grant):
+        cmd.add_argument("--role", required=True, choices=("viewer", "admin"))
     provision.add_argument("--sarif", required=True)
     provision.add_argument("--governance", required=True)
     backup = commands.add_parser("backup")
@@ -326,6 +341,8 @@ def main():
             store = DurableReports(args.database,args.issuer)
             if args.command == "provision":
                 store.provision(args.tenant,args.subject,args.role,read_json(args.sarif),read_json(args.governance))
+            elif args.command == "grant-membership":
+                store.grant_membership(args.tenant,args.subject,args.role)
             else:
                 require(store.revoke(args.tenant,args.subject),"Membership not found")
         return 0

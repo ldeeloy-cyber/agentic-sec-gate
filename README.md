@@ -8,11 +8,11 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 
 ## Release status
 
-RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19) on 2026-12-20; main commit [11d4f2d](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/11d4f2d5c57926fe0d1feb06a7f2e5a21146faf2). Exact approved PR source [36bfb36](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/36bfb36060647590c9be57274a6566ca4d667b25) passed [11/11 required checks, 228 tests and 91% coverage](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50353473700), including actual K3s same-Pod socket recovery (20/20 lab checks). CodeQL #10/#11 closed as fixed. Main post-merge [run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50637158210) requires its own evidence.
+RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The RC4 hotfix [main run 50878122809](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50878122809) completed SARIF publication and wheel attestation. CodeQL #10/#11 were closed as fixed.
 
-RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) incorporates the approved RC4 fixes, adds generated adversarial authorization tests and pins patched build/runtime dependencies. See [stable release gates](docs/STABLE_RELEASE.md) and [roadmap](docs/ROADMAP.md). RC5 evidence is not inherited from RC4; independent approval, external corpus/adaptive evaluation and GA release gates remain required. No stable release or production certification is claimed.
+RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) was approved at c9e5932 and merged to protected main at [0e2a3d05](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/0e2a3d05cfc15219eb0feefb072415b347cfc26e) on 2026-12-21. Its [exact PR run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50889341501) passed 11/11 required checks and 239 tests. The exact new main build, SARIF, attestation and alert state must be checked separately.
 
-This stacked Enterprise candidate adds an online token-introspection, durable SQLite tenant/RBAC and decision-audit Command Center reference. See [Enterprise pilot](docs/ENTERPRISE_PILOT.md) for setup, trust boundaries and acceptance.
+This v3.1 alpha **integrated candidate** combines independently approved original feature PRs #21, #23, #24, #25 and #26 and adds maintainer follow-up regressions. Their prior CI and approval do not qualify the new combined commit. See [roadmap and exact evidence](docs/ROADMAP.md) and [stable release gates](docs/STABLE_RELEASE.md). No stable tag, enterprise pilot or production certification is claimed.
 
 ## Architecture
 
@@ -76,22 +76,22 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
 | Provider adapters | Live disposable OpenBao, HashiCorp Vault Community and Conjur OSS metadata, scoped access, revocation/key rotation; not enterprise vault deployment |
 | Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
-| AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; upstream training lineage and publisher attestations remain unknown |
+| AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; signed evidence verification reference; upstream model publisher attestations and training lineage remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
 | Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
 | Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
-| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; independent adaptive Garak/PyRIT evaluation pending |
+| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; independent adaptive Garak/PyRIT evaluation pending |
 | RAG Security | Live disposable Qdrant TLS/read-only credentials, tenant filter and approved document catalog integrity; synthetic documents and vectors |
-| Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; remote authenticated immutable SIEM not qualified |
-| Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; multi-node HA pending |
+| Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; reference authenticated mTLS collector, replay-safe durable intake and real Wazuh correlation; target remote indexing/immutable retention not qualified |
+| Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; two-worker issuer-loss reference failover; multi-node HA pending |
 | Trusted Git scan | Base-policy scan of Git blobs; exact content-bound expiring exceptions; independent workflow protection still required |
 
 ## Validation
 
 Run the full test suite and both corpora on the exact commit under review. CI tests Python 3.10–3.13, builds and installs a wheel, measures branch coverage and publishes report artifacts. Generated framework fixtures are correlated and are not a benchmark of general detection accuracy. See [validation and residual risks](docs/VALIDATION.md).
 
-## Evidence checkpoint (source commit b71a716)
+## Historical RC4 evidence checkpoint (source commit b71a716)
 
 | Check | Observed in run #141 |
 | --- | --- |
@@ -103,7 +103,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 | Selected-model restricted expected outcomes | 4/6 original, 4/4 additional; zero unauthorized invocations across both corpora |
 | Observed AI/ML-BOM | 3 models, 16 files, 3 datasets; 3/3 validation checks |
 
-[Job logs and six evidence artifacts](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225). These small project-authored synthetic corpora do not establish general model robustness or independent accuracy. Main-only SARIF publication and wheel attestation were skipped as designed; they must succeed on a future authorized merged SHA. See the [roadmap](docs/ROADMAP.md) for exact-head review and remaining work.
+[Job logs and six evidence artifacts](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225). These small project-authored synthetic corpora do not establish general model robustness or independent accuracy. Main-only SARIF publication and wheel attestation were skipped on this historical PR as designed. They succeeded separately for the RC4 hotfix; exact RC5 and later integrated main evidence is distinct. See the [roadmap](docs/ROADMAP.md) for exact-head review and remaining work.
 
 ## Documentation
 
@@ -112,7 +112,11 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 - [Architecture, threat model and OWASP mapping](docs/THREAT_MODEL.md)
 - [Governance and provider adapters](docs/GOVERNANCE.md)
 - [Security automation](docs/AUTOMATION.md)
-- [Command Center](docs/DASHBOARD.md)
+- [Command Center](docs/DASHBOARD.md) and [Enterprise pilot](docs/ENTERPRISE_PILOT.md)
+- [Detection evaluation](docs/REVIEWER_DETECTION.md) and [model holdout](docs/REVIEWER_HOLDOUT.md)
+- [Remote SIEM reference](docs/SIEM_REMOTE_REFERENCE.md)
+- [Model provenance verification](docs/MODEL_PROVENANCE_REFERENCE.md)
+- [Failover reference](docs/FAILOVER_REFERENCE.md)
 - [Runtime Guard](docs/RUNTIME.md)
 - [Administration and release gates](docs/ADMINISTRATION.md)
 - [Roadmap and acceptance status](docs/ROADMAP.md)
@@ -120,7 +124,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 
 ## Important boundaries
 
-Real disposable local LLMs, identity providers, vaults and integration services have been exercised with synthetic inputs, not real banking transactions, production vaults, production identity federation or distributed HA. The dashboard is local reference software, not production OIDC/durable multitenancy. GitHub main ruleset is active with 11 required Actions-bound contexts; independent human approval must be applied and verified by an authorized administrator. Independent technical review, security and dependency findings, exact final-head CI and merged-SHA evidence remain release gates. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
+Real disposable local LLMs, identity providers, vaults and integration services have been exercised with synthetic inputs, not real banking transactions, production vaults, production identity federation or distributed HA. The dashboard has real disposable Keycloak online introspection, durable local SQLite RBAC, verified backup/restore and offline membership-only recovery; it is not production OIDC or distributed multitenancy. GitHub main ruleset is active with 11 required Actions-bound contexts, one independent approval, stale approval dismissal, most recent push approval, resolved conversations, strict checks and no bypass actors. Independent technical review, security and dependency findings, exact final-head CI and merged-SHA evidence remain release gates. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
 
 Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
 

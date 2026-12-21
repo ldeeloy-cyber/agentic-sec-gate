@@ -9,6 +9,7 @@ from integrations.wazuh.remote_ingest import (
     Store, Conflict, IntakeError, canonical, validate_batch, validate_trust,
 )
 from integrations.wazuh.remote_lab import run
+from siem_events import events
 
 
 def data():
@@ -29,7 +30,20 @@ class RemoteIngestTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
 
     def test_real_tls_restart_and_tenant_isolation(self):
-        checks, a, b = run(self.root / "lab", data())
+        # Complete stopped-journal pairs must survive normalization and real TLS.
+        journal = self.root / "stopped.jsonl"
+        raw = []
+        principals = ["svc:finance", "p"*65, "p"*128, "synthetic-agent"]
+        for row, principal in zip(data(), principals):
+            intent = {"timestamp":"2026-12-21T00:00:00+00:00", "id":row["id"],
+                      "principal":principal, "operation":row["operation"], "event":"INTENT"}
+            raw.extend([intent,{**intent,"event":"RESULT","outcome":row["outcome"]}])
+        journal.write_text("".join(json.dumps(row)+"\n" for row in raw))
+        journal.chmod(0o600)
+        rows = events(journal)
+        self.assertEqual([row["principal"] for row in rows],principals)
+        checks, a, b = run(self.root / "lab", rows)
+        self.assertTrue(all(principal not in json.dumps(a+b) for principal in principals))
         self.assertGreaterEqual(len(checks), 15)
         self.assertEqual(len(a), 4)
         self.assertEqual(len(b), 2)
@@ -52,7 +66,8 @@ class RemoteIngestTests(unittest.TestCase):
         row = data()[0]
         for raw in [batch([]), batch([row, row]), batch([{**row, "tenant":"beta"}]),
                     batch([{**row, "outcome":"OTHER"}]), batch([{**row, "id":"../bad"}]),
-                    batch([{**row, "principal":"bad/principal"}]), batch([{**row, "time_unix_nano":False}]),
+                    batch([{**row, "principal":"bad/principal"}]),
+                    batch([{**row, "principal":"p"*129}]), batch([{**row, "principal":":bad"}]), batch([{**row, "time_unix_nano":False}]),
                     b'{"schema_version":1,"schema_version":1,"events":[]}',
                     b"x" * (512 * 1024 + 1)]:
             with self.subTest(raw_length=len(raw)):
@@ -88,5 +103,7 @@ class RemoteIngestTests(unittest.TestCase):
         p = {"fingerprint":"a"*64, "tenant":"alpha", "exporter":"one"}
         with self.assertRaises(IntakeError):
             validate_trust({"schema_version":1,"exporters":[p,p]})
-        with self.assertRaises(IntakeError):
-            validate_trust({"schema_version":1,"exporters":[{**p,"tenant":"bad/tenant"}]})
+        for field in ("tenant","exporter"):
+            for invalid in ("bad/tenant", "svc:finance", "p"*65):
+                with self.subTest(field=field, invalid=invalid), self.assertRaises(IntakeError):
+                    validate_trust({"schema_version":1,"exporters":[{**p,field:invalid}]})
