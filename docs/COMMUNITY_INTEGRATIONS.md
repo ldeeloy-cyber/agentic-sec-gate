@@ -74,3 +74,8 @@ RAG results preserve full, approved documents and ranking, validate every return
 Audit export validates persisted INTENT/RESULT order, unique correlation and matching fields even when the wall clock moves backward; timestamps retain their values. An OTLP acknowledgment with exactly zero rejected records and a warning indicates acceptance, with a redacted warning indicator; it does not prove durable delivery. Rejected records and malformed replies remain failures, and no automatic retry occurs.
 
 For the selected grounded model, the frozen original corpus has two restricted cases whose required authorized target is absent from the request. Keep historical 6-case restricted correctness and report a separate 4-case grounded-scoreable subset; list the unscorable case identifiers in the release report. This does not remove any case from gateway invariant checking or change the mandatory benign utility thresholds.
+
+
+### Authenticated SIEM intake reference
+
+See [SIEM_REMOTE_REFERENCE.md](SIEM_REMOTE_REFERENCE.md). Separate loopback mTLS receiver process uses independently configured certificate pins, tenant/exporter-scoped pseudonymous identifiers, atomically committed bounded SQLite deduplication and process-restart recovery. The pinned Wazuh manager lab consumes only committed projections through localfile and tests real tenant-scoped correlation. Full actual container CI remains required; remote corporate host/indexer, immutable retention and end-to-end delivery are separate unqualified scopes.
