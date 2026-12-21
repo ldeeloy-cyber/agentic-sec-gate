@@ -186,6 +186,11 @@ Main first run 50637158210 failed in the K3s CRI stop RPC with DeadlineExceeded;
 - Enterprise previous head `d1942175` passed 11/11 [run 50638434104](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50638434104), 244 tests and 95 community controls, including eleven real Keycloak/Command Center controls. Stacked PR must reconcile new RC5 and run fresh CI. No production IdP, HA or remote SIEM claim.
 - Baseline remains 19/24 validated reference deliveries; four partial and one pending. P0 main provenance and corrected RC5 review; P1 independently authored private corpus plus actual Garak/PyRIT, detection and model provenance; P2 remote SIEM and multi-node HA in authorized isolated environment; P3 stable publication after all gates. No manufactured reviewer evidence or goalpost changes.
 
+### Stage 3 candidate continuation
+Enterprise PR #21 remains stacked on the reconciled RC5; disposable Keycloak lab passed 95 controls on the previous exact head. Add offline backup/restore evidence with explicit membership re-provisioning; no production pilot or multi-node HA claim.
+
+P0.1: exact main push run [50878122809](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50878122809) succeeded including SARIF and wheel attestation [84767690](https://github.com/ldeeloy-cyber/agentic-sec-gate/attestations/84767690). Wheel SHA-256 `84b050b8f3539292efe1cfcc5236a29835b44539886830b56eea80d4973556c6` (RC4). P2.1: add private offline bounded SQLite backup and verified-digest restore to a new path; restore discards all historical membership grants, preserves report/audit evidence and requires fresh trusted provisioning. Five new real IdP lab scenario checks cover private snapshot, incorrect digest denial, stale authorization denial, preserved evidence and explicit re-provisioning. Unit and orchestration tests are not target recovery or multi-node evidence; exact CI and independent review remain required.
+
 
 ## 2026-12-21 — RC5 security follow-up
 
@@ -193,3 +198,8 @@ Main first run 50637158210 failed in the K3s CRI stop RPC with DeadlineExceeded;
 - Ryan independently approved prior RC5 head `862e718` in [review 6447612245](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20#pullrequestreview-6447612245). [Run 50878470862](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50878470862) had 11/11 required jobs green and both prior review threads resolved. Approval expressly requires PyYAML 6.0.5 before merge.
 - Incorporate Dependabot #15's runtime dependency update in both declarations, raise the regression-test minimum to 6.0.5, and rerun the entire exact-head pipeline. The upstream [6.0.5 release](https://github.com/yaml/pyyaml/releases/tag/6.0.5) identifies CVE-2026-142207. Re-request independent review of the new head; stale approval is not acceptance. Verify security alert state on main after merge. No control or threshold changes.
 - Enterprise prior head `874636d` passed 11/11 required checks ([run 50879181541](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50879181541)); reconcile with the final RC5 fix, preserve backup/restore and Keycloak scope, and require fresh CI and review. The 19/24 reference-scope baseline is unchanged; GA and external pilot gates remain open.
+
+
+## P2.2 — Authenticated SIEM reference extension (2026-12-21)
+
+Separate draft on Enterprise candidate: real loopback mTLS receiver process, operator certificate pins mapped to tenant/exporter, exact bounded result metadata, atomic SQLite insert/replay conflict rejection, tenant-scoped pseudonymous projection, persistent idempotence after process restart. Six targeted tests and seventeen transport checks with actual synthetic runtime events passed locally. Pinned Wazuh live manager acceptance now tests correlation on committed projections. Exact-head container CI and independent review are required. Separate-host pilot, authenticated indexer, remote search/retention/immutability, reliable downstream reconciliation and multi-node HA remain open. No change to 19/24 reference acceptance baseline or mandatory gates.

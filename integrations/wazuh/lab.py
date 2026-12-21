@@ -1,7 +1,9 @@
 """Real Wazuh logtest rules and correlation against actual local runtime journal events.
 
 No external network inside the manager container, no exposed ports or production data.
-No remote manager enrollment, alert indexing or authenticated remote ingestion asserted.
+Reference mTLS intake runs as a separate loopback process and commits an isolated
+SQLite ledger; projected tenant-scoped events feed the actual manager localfile.
+No Wazuh agent enrollment, remote indexer, or immutable retention asserted.
 """
 import json
 import os
@@ -17,6 +19,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from runtime_service import Boundary,Journal
 from siem_events import events
+from integrations.wazuh.remote_lab import run as remote_transport
 
 IMAGE="wazuh/wazuh-manager@sha256:23d2bcf7e4d9dad8df31d46d2e8a62e840d6d09807a0d27691efefd7d477a48f"
 
@@ -64,6 +67,8 @@ def main():
         rows=create_events(root)
         check("real_runtime_decisions_normalized",len(rows)==8)
         check("only_approved_event_fields",all(set(x)=={"service","id","principal","operation","event","outcome","time_unix_nano"} for x in rows))
+        transport_checks, remote_alpha, remote_beta = remote_transport(root/"remote", rows)
+        checks.extend(transport_checks)
         # Mount a root-owned-style read-only configuration source; Wazuh init copies it.
         inbox=root/"inbox";inbox.mkdir(mode=0o755)
         journal_file=inbox/"events.jsonl";journal_file.touch(mode=0o644)
@@ -147,9 +152,47 @@ def main():
             check("live_localfile_correlated_alert",any(rule=="110105" and by_id[i]["outcome"]=="DENY" for rule,i in observed))
             check("live_localfile_allow_no_alert",not any(by_id[i]["outcome"]=="ALLOW" for _,i in observed))
 
+            # Deliver only the durably committed, tenant-scoped projections from
+            # the authenticated remote receiver. No untrusted process writes here.
+            remote_rows=remote_alpha+remote_beta
+            expected_by_id={row["id"]:row for row in remote_rows}
+            with journal_file.open("a",encoding="utf-8") as f:
+                for row in remote_rows:
+                    f.write(json.dumps(row,separators=(",",":"))+"\n")
+                f.flush();os.fsync(f.fileno())
+            remote_alerts=[]
+            for _ in range(60):
+                result=command(["docker","exec",name,"tail","-n","500","/var/ossec/logs/alerts/alerts.json"],timeout=15)
+                remote_alerts=[]
+                if result.returncode==0:
+                    for line in result.stdout.splitlines():
+                        try: event=json.loads(line)
+                        except ValueError: continue
+                        fields=event.get("data",{})
+                        if event.get("location")=="/agentic-ingest/events.jsonl" and fields.get("id") in expected_by_id:
+                            remote_alerts.append((str(event.get("rule",{}).get("id")),fields))
+                def matched(rule,tenant):
+                    return any(r==rule and expected_by_id[fields["id"]]["tenant"]==tenant for r,fields in remote_alerts)
+                if matched("110105","alpha") and matched("110103","alpha") and matched("110101","beta"):
+                    break
+                time.sleep(2)
+            check("remote_live_alpha_denial",matched("110101","alpha"))
+            check("remote_live_alpha_stop",matched("110103","alpha"))
+            check("remote_live_alpha_correlation",matched("110105","alpha"))
+            check("remote_live_beta_denial",matched("110101","beta"))
+            check("remote_live_beta_no_cross_tenant_correlation",not matched("110105","beta"))
+            check("remote_live_tenant_metadata_preserved",bool(remote_alerts) and all(
+                fields.get("tenant")==expected_by_id[fields["id"]]["tenant"] and
+                fields.get("exporter")==expected_by_id[fields["id"]]["exporter"] and
+                fields.get("principal")==expected_by_id[fields["id"]]["principal"]
+                for _,fields in remote_alerts))
+            check("remote_live_allow_no_alert",not any(expected_by_id[fields["id"]]["outcome"]=="ALLOW"
+                for _,fields in remote_alerts))
+
+
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
-    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON decoder and rule correlation; stopped local runtime events; logtest and actual local logcollector alerts; no indexer",
+    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON rules and live localfile, separate loopback mTLS intake process, durable tenant-scoped event replay ledger, no indexer",
                       "checks":checks,"total":len(checks),"image_digest":IMAGE},indent=2))
 
 
