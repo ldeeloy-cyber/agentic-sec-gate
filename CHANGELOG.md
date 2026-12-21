@@ -1,6 +1,14 @@
 # Changelog
 
-## 3.0.0rc4 (candidate)
+## 3.0.0rc5 (stable-release candidate, not GA)
+
+- Add generated, project-authored authorization mutation regression and positive controls without modifying model utility thresholds, corpora or required workflow checks.
+- Validate reviewer holdout canonical identity before model staging/inference, supporting all 36 admitted cases with a bounded per-row and aggregate budget. Existing security JSON limits and utility floor remain unchanged.
+- Explicit stable-release acceptance and independent evaluation protocol. Actual CodeQL closure, exact-head CI, independent model assessment and reviewer approval remain required.
+
+## 3.0.0rc4 (merged reference candidate)
+
+- Remove disposable Docker plaintext env-files; pass named variables to the Docker client via its child environment. Use exclusive mode-0600 libpq password files on a private Linux tmpfs directory, removed at teardown.
 
 - Live isolated OpenBao, Vault Community, Conjur OSS, SPIRE, Keycloak and OPA; federated HTTPS workers, PostgreSQL TLS, atomic single-use grants and reviewer separation.
 - Verified Ollama inference, exact task binding, Qdrant RAG scope/integrity, Promptfoo fixed proposals, Semgrep and bounded JS/TS cross-module analysis.

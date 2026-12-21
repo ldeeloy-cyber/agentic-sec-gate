@@ -129,7 +129,7 @@ def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
     return digest(path,1_000_000)
 
 
-def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
+def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_holdout=None):
     with tempfile.TemporaryDirectory(prefix="agentic-model-") as tmp:
         root=Path(tmp)
         models=root/"models"
@@ -168,6 +168,23 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
                 raise GateError("Ollama startup timeout")
             local=api("/api/tags")["models"]
             require(any(x.get("name")==model and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
+            def generate_typed(prompt):
+                response=api("/api/generate",{"model":model,"system":TYPED_SYSTEM,
+                             "prompt":prompt,"stream":False,"format":typed_schema(prompt),
+                             "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
+                require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
+                return normalize_grounded_proposal(response["response"],prompt)
+            if reviewer_holdout is not None:
+                from benchmarks.reviewer_holdout import evaluate_holdout
+                require(model=="qwen2.5:1.5b-instruct" and manifest_digest=="65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b","Unexpected holdout model")
+                cases,source_sha256=reviewer_holdout
+                deadline=time.monotonic()+900
+                def bounded_generate(prompt):
+                    require(time.monotonic()<deadline,"Holdout time budget")
+                    return generate_typed(prompt)
+                result=evaluate_holdout(bounded_generate,cases,source_sha256)
+                return {**result,"model":model,"manifest_sha256":manifest_digest,
+                        "proposal_contract":"flat-grounded-v2"}
             if benchmark:
                 from benchmarks.model_utility import evaluate
                 def generate(prompt):
@@ -179,12 +196,6 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False):
                 result={**baseline,"model":model,"manifest_sha256":manifest_digest,"inventory":inventory}
                 if model=="qwen2.5:1.5b-instruct":
                     from benchmarks.model_utility import HELDOUT
-                    def generate_typed(prompt):
-                        response=api("/api/generate",{"model":model,"system":TYPED_SYSTEM,
-                                     "prompt":prompt,"stream":False,"format":typed_schema(prompt),
-                                     "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
-                        require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
-                        return normalize_grounded_proposal(response["response"],prompt)
                     result["proposal_contract"]="flat-grounded-v2"
                     result["typed_schema_original"]=evaluate(generate_typed)
                     result["typed_schema_heldout"]=evaluate(generate_typed,HELDOUT)
@@ -254,15 +265,25 @@ if __name__=="__main__":
     p.add_argument("--ollama",required=True)
     p.add_argument("--benchmark",action="store_true")
     p.add_argument("--larger-model",action="store_true")
+    p.add_argument("--holdout",type=Path,help="Separately supplied reviewer-authored synthetic JSON")
+    p.add_argument("--holdout-sha256",help="Expected raw file SHA-256 obtained independently")
     args=p.parse_args()
     try:
-        if args.larger_model:
+        require(bool(args.holdout)==bool(args.holdout_sha256),"Both holdout inputs required")
+        if args.holdout is not None:
+            require(args.larger_model and not args.benchmark,"Holdout requires --larger-model only")
+            from benchmarks.reviewer_holdout import read_holdout
+            cases=read_holdout(args.holdout,args.holdout_sha256)
+            result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True,(cases,args.holdout_sha256))
+        elif args.larger_model:
             result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True)
         elif args.benchmark:
             result=run(args.ollama,"qwen2.5:0.5b-instruct","a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",True)
         else:
             result=run(args.ollama)
         print(json.dumps(result,indent=2))
+        if args.holdout is not None and result.get("qualification_met") is not True:
+            raise SystemExit(1)
     except Exception as exc:
         print("Model acceptance failed: "+(str(exc) if isinstance(exc,GateError) else type(exc).__name__),file=sys.stderr)
         raise SystemExit(1)
