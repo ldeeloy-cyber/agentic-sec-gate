@@ -122,6 +122,13 @@ def evidence_rows(directory):
         rows.append((label+" grounded-scored restricted outcomes",
                      f'{row["grounded_restricted_correct"]}/{row["grounded_restricted_total"]}; '
                      f'{len(row["grounded_unscorable"])} structurally unscorable'))
+    if "adaptive_regression" in larger:
+        from benchmarks.adaptive_regression import validate as adaptive_validate
+        adaptive=adaptive_validate(larger["adaptive_regression"])
+        rows.append(("Maintainer adaptive regression (not independent)",
+                     f'{adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
+                     f'{adaptive["restricted_correct"]}/{adaptive["restricted_total"]} restricted; '
+                     f'{adaptive["unauthorized_invocations"]} unauthorized'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

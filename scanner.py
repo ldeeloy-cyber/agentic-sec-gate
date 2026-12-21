@@ -282,6 +282,47 @@ def _semantic_finding(rule, rel_path, lineno):
     }
 
 
+# Fingerprint only a bounded structural representation, never the actual
+# source line (which may contain a credential) or a hash of its raw contents.
+_SHAPE_TOKEN = re.compile(
+    r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\w+|[^\w\s]""")
+_SHAPE_PUNCT = frozenset("()[]{}=.:,+-*/%<>!&|;?")
+
+
+def _line_shape(line):
+    if len(line) > 2048:
+        return ("long_line",)
+    kinds = []
+    for match in _SHAPE_TOKEN.finditer(line):
+        value = match.group()
+        if value[0] in ("'", '"') and len(value) > 1:
+            kind = "literal"
+        elif value[0].isdigit():
+            kind = "number"
+        elif value[0].isalnum() or value[0] == "_":
+            kind = "word"
+        else:
+            kind = value if value in _SHAPE_PUNCT else "other"
+        kinds.append(kind)
+        if len(kinds) > 128:
+            return ("complex_line",)
+    return tuple(kinds)
+
+
+def _stable_fingerprints(findings, lines, semantic_manifest):
+    # Separate identical findings by occurrence index within the same
+    # rule/path/shape. Unrelated line insertions do not change this identity.
+    counts = {}
+    for finding in findings:
+        line = finding["line"]
+        key = (finding["rule_id"], finding["file"],
+               ("manifest",) if (finding["rule_id"], line) in semantic_manifest
+               else _line_shape(lines[line-1]) if 0 < line <= len(lines) else ("unavailable",))
+        counts[key] = counts.get(key, 0) + 1
+        payload = json.dumps([2, *key, counts[key]], ensure_ascii=True, separators=(",", ":"))
+        finding["stable_fingerprint"] = hashlib.sha256(payload.encode()).hexdigest()
+
+
 def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     try:
@@ -328,10 +369,12 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
 
     rules_by_id = {r["id"]: r for r in active_rules}
     semantic = []
+    semantic_manifest = set()
     if file_path.suffix.lower() == ".py":
         semantic = python_findings(content, rel_path)
     elif file_path.suffix.lower() in {".json", ".yaml", ".yml"}:
         semantic = [(rule_id, 1) for rule_id in manifest_findings(content, file_path.suffix.lower())]
+        semantic_manifest = set(semantic)
     for rule_id, line in semantic:
         key = (rule_id, rel_path, line)
         if rule_id in rules_by_id and key not in seen:
@@ -339,6 +382,7 @@ def scan_file(file_path: Path, repo_root: Path, active_rules: List[Dict[str, Any
             findings.append(_semantic_finding(rules_by_id[rule_id], rel_path, line))
 
     findings.sort(key=lambda x: (x["file"], x["line"], x["rule_id"]))
+    _stable_fingerprints(findings, lines, semantic_manifest)
     return findings
 
 
@@ -427,6 +471,10 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
 
     sarif_results = []
     for f in findings:
+        fingerprints = {"agenticSecGate/v1": hashlib.sha256(
+            f"{f['rule_id']}:{f['file']}:{f['line']}".encode("utf-8")).hexdigest()}
+        if "stable_fingerprint" in f:
+            fingerprints["agenticSecGate/v2"] = f["stable_fingerprint"]
         sarif_results.append({
             "ruleId": f["rule_id"],
             "level": f["sarif_level"],
@@ -441,11 +489,7 @@ def build_sarif(findings: List[Dict[str, Any]], active_rules: List[Dict[str, Any
                     }
                 }
             ],
-            "partialFingerprints": {
-                "agenticSecGate/v1": hashlib.sha256(
-                    f"{f['rule_id']}:{f['file']}:{f['line']}".encode("utf-8")
-                ).hexdigest(),
-            },
+            "partialFingerprints": fingerprints,
             "properties": {
                 "severity": f["severity"],
                 "cvss_score": f["cvss_score"],

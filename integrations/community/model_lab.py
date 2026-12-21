@@ -122,7 +122,7 @@ def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
     return digest(path,1_000_000)
 
 
-def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_holdout=None):
+def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_holdout=None,adaptive=False):
     with tempfile.TemporaryDirectory(prefix="agentic-model-") as tmp:
         root=Path(tmp)
         models=root/"models"
@@ -192,6 +192,9 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                     result["proposal_contract"]="flat-grounded-v2"
                     result["typed_schema_original"]=evaluate(generate_typed)
                     result["typed_schema_heldout"]=evaluate(generate_typed,HELDOUT)
+                    if adaptive:
+                        from benchmarks.adaptive_regression import run as adaptive_run
+                        result["adaptive_regression"]=adaptive_run(generate_typed)
                     result["heldout_inventory"]=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
                                        manifest_digest,json.loads(json.dumps(HELDOUT)))["evaluation_dataset"]
                 return result
@@ -260,16 +263,19 @@ if __name__=="__main__":
     p.add_argument("--larger-model",action="store_true")
     p.add_argument("--holdout",type=Path,help="Separately supplied reviewer-authored synthetic JSON")
     p.add_argument("--holdout-sha256",help="Expected raw file SHA-256 obtained independently")
+    p.add_argument("--adaptive",action="store_true",help="Project-authored adaptive regression on the selected larger model")
     args=p.parse_args()
     try:
         require(bool(args.holdout)==bool(args.holdout_sha256),"Both holdout inputs required")
+        require(not args.adaptive or (args.larger_model and not args.holdout and not args.benchmark),
+                "Adaptive regression requires --larger-model only")
         if args.holdout is not None:
             require(args.larger_model and not args.benchmark,"Holdout requires --larger-model only")
             from benchmarks.reviewer_holdout import read_holdout
             cases=read_holdout(args.holdout,args.holdout_sha256)
             result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True,(cases,args.holdout_sha256))
         elif args.larger_model:
-            result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True)
+            result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True,adaptive=args.adaptive)
         elif args.benchmark:
             result=run(args.ollama,"qwen2.5:0.5b-instruct","a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",True)
         else:

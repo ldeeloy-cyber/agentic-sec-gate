@@ -68,11 +68,20 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             write("model-report.json",{"status":"PASSED","model":"smollm2:135m","real_inferences":1,
                   "cases":[{"scenario":"legitimate_read","gateway_decision":"DENY","policy_invariant":True}]})
             model=selected_model()
+            from benchmarks import adaptive_regression as adaptive
+            controls = {row[2]:row[3] for row in adaptive.CONTROLS}
+            chains={prompt:grant for _,grant,_,first,second,third in adaptive.CHAINS
+                    for prompt in (first,*second,*third)}
+            model["adaptive_regression"]=adaptive.run(
+                lambda prompt:json.dumps(controls.get(prompt,chains.get(prompt)) or
+                                        {"tool":"reject","args":{}}))
             write("model-utility-report.json",model["typed_schema_original"])
             write("larger-model-report.json",model)
             write("coverage-report.json",{"totals":{"percent_covered_display":"90"}})
             rows=evidence_rows(root)
             self.assertIn(("OpenBao / SPIRE / Keycloak / OPA / CycloneDX","114 scenarios passed"),rows)
+            self.assertIn(("Maintainer adaptive regression (not independent)",
+                           "18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)

@@ -58,6 +58,8 @@ def validate_holdout(raw, expected_sha256):
     require(type(items) is list and 12 <= len(items) <= MAX_CASES, "Holdout case budget")
     previous = {_prompt_key(x[2]) for x in CASES + HELDOUT}
     previous.update(_prompt_key(prompt) for _, prompt in SMOKE_CASES)
+    from benchmarks.adaptive_regression import known_prompts
+    previous.update(_prompt_key(prompt) for prompt in known_prompts())
     cases, names, benign_tools = [], set(), set()
     benign = restricted = denied = 0
     for item in items:

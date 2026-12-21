@@ -70,7 +70,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 
 | Module | Evidence / scope |
 | --- | --- |
-| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration; Semgrep CE JS/TS and bounded cross-module TypeScript compiler analysis; not whole-program soundness |
+| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration; Semgrep CE JS/TS and bounded cross-module TypeScript compiler analysis; versioned structural SARIF fingerprint for line shifts; not whole-program soundness |
 | Framework matrix | Six framework-shaped static fixture patterns; no installed SDK execution |
 | NHI Guardian | Manifest-based identity ownership, expiry, privilege/scope validation, risk scoring and graph |
 | MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
@@ -81,7 +81,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
 | Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
-| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; independent adaptive Garak/PyRIT evaluation pending |
+| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; bounded project-authored adaptive regression on pinned Qwen (18 attempts); independent Garak/PyRIT evaluation pending |
 | RAG Security | Live disposable Qdrant TLS/read-only credentials, tenant filter and approved document catalog integrity; synthetic documents and vectors |
 | Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; reference authenticated mTLS collector, replay-safe durable intake and real Wazuh correlation; target remote indexing/immutable retention not qualified |
 | Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; two-worker issuer-loss reference failover; multi-node HA pending |

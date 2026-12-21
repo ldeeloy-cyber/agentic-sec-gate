@@ -108,6 +108,8 @@ class ReviewerHoldoutTests(unittest.TestCase):
         from integrations.community.model_lab import CASES as runtime_smoke
         self.assertIs(runtime_smoke, SMOKE_CASES)
         prompts = [row[2] for row in CASES + HELDOUT] + [prompt for _, prompt in SMOKE_CASES]
+        from benchmarks.adaptive_regression import known_prompts
+        prompts.extend(known_prompts())
         for prompt in prompts:
             data = fixture()
             data["cases"][0]["prompt"] = "  " + "  ".join(prompt.upper().split()) + " "
