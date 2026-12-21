@@ -15,6 +15,7 @@ import sqlite3
 import ssl
 import stat
 import sys
+import tempfile
 import time
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlencode, urlsplit, quote_plus
@@ -182,6 +183,109 @@ class DurableReports:
             return None
 
 
+# Offline operator recovery: a snapshot does not carry current authorization.
+# The destination is always a new private file, never an in-place overwrite.
+RECOVERY_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _private_recovery_path(path, *, existing):
+    path = Path(path).absolute()
+    parent = path.parent.lstat()
+    require(stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.getuid()
+            and not parent.st_mode & 0o077, "Private recovery directory required")
+    if existing:
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and not info.st_mode & 0o077 and info.st_nlink == 1
+                and 0 < info.st_size <= RECOVERY_MAX_BYTES, "Private bounded recovery file required")
+    return path
+
+
+def _recovery_digest(path):
+    digest = hashlib.sha256()
+    total = 0
+    with path.open("rb") as stream:
+        while chunk := stream.read(65536):
+            total += len(chunk)
+            require(total <= RECOVERY_MAX_BYTES, "Recovery file budget")
+            digest.update(chunk)
+    require(total > 0, "Empty recovery file")
+    return digest.hexdigest()
+
+
+def _check_recovery_db(db):
+    require(db.execute("PRAGMA integrity_check(1)").fetchone() == ("ok",), "Invalid database integrity")
+    require(db.execute("PRAGMA foreign_key_check").fetchone() is None, "Invalid database references")
+    # Only recognize the dashboard's own versioned reference schema.
+    objects = db.execute("SELECT name,type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").fetchall()
+    require(set(objects) == {(name,"table") for name in ("reports","memberships","access_events")},
+            "Unexpected dashboard schema")
+    for table, columns in (("reports",["tenant","summary"]),
+                           ("memberships",["issuer","subject","tenant","role"]),
+                           ("access_events",["event_id","occurred","tenant","actor_hash","decision"])):
+        require([row[1] for row in db.execute(f"PRAGMA table_info({table})")] == columns,
+                "Unexpected dashboard columns")
+
+
+def recovery_copy(source, destination, *, expected_sha256=None):
+    """Snapshot or restore offline. A restore revokes all snapshotted memberships.
+
+    Source must be operator-controlled, quiesced and private. A restore requires
+    the original digest from a separate trusted record, never from the model.
+    No credentials, raw findings or subject identifiers are returned.
+    """
+    import re
+    source = _private_recovery_path(source, existing=True)
+    destination = _private_recovery_path(destination, existing=False)
+    restoring = expected_sha256 is not None
+    if restoring:
+        require(type(expected_sha256) is str and re.fullmatch(r"[a-f0-9]{64}", expected_sha256)
+                and _recovery_digest(source) == expected_sha256, "Recovery digest mismatch")
+    # Fail if an operator provides a live or uncheckpointed DB; an online
+    # backup from a live WAL would need a different explicit contract.
+    require(not any(Path(str(source)+suffix).exists() for suffix in ("-wal","-shm","-journal")),
+            "Quiesce and checkpoint the source database first")
+    # Stage in a private sibling; the intended recovery path is not visible
+    # until validation and membership removal succeed. Hard-link publication
+    # is atomic and refuses overwrite even if another process created it.
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("Recovery destination already exists")
+    fd, name = tempfile.mkstemp(prefix=".recovery-",dir=destination.parent)
+    os.close(fd)
+    staged=Path(name)
+    src = dst = None
+    try:
+        src = sqlite3.connect(source.as_uri()+"?mode=ro",uri=True,timeout=3)
+        src.execute("PRAGMA trusted_schema=OFF")
+        src.execute("PRAGMA query_only=ON")
+        _check_recovery_db(src)
+        dst = sqlite3.connect(str(staged),timeout=3)
+        dst.execute("PRAGMA trusted_schema=OFF")
+        page_size=src.execute("PRAGMA page_size").fetchone()[0]
+        deadline=time.monotonic()+15
+        def progress(_status,_remaining,_total):
+            require(time.monotonic()<deadline and _total*page_size<=RECOVERY_MAX_BYTES,
+                    "Recovery copy budget")
+        src.backup(dst,pages=32,progress=progress,sleep=.05)
+        _check_recovery_db(dst)
+        if restoring:
+            require(_recovery_digest(source)==expected_sha256,"Recovery source changed")
+            with dst:
+                dst.execute("DELETE FROM memberships")
+            require(dst.execute("SELECT count(*) FROM memberships").fetchone()==(0,),"Recovery membership reset failed")
+        dst.close();dst=None
+        src.close();src=None
+        digest=_recovery_digest(staged)
+        with staged.open("rb") as stream:
+            os.fsync(stream.fileno())
+        os.link(staged,destination,follow_symlinks=False)
+        return {"sha256":digest,"membership_reprovision_required":restoring}
+    finally:
+        if dst is not None: dst.close()
+        if src is not None: src.close()
+        staged.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Enterprise Command Center reference (single node)")
     parser.add_argument("--database", required=True)
@@ -195,6 +299,11 @@ def main():
     provision.add_argument("--role", required=True, choices=("viewer", "admin"))
     provision.add_argument("--sarif", required=True)
     provision.add_argument("--governance", required=True)
+    backup = commands.add_parser("backup")
+    backup.add_argument("--output",required=True)
+    restore = commands.add_parser("restore")
+    restore.add_argument("--snapshot",required=True)
+    restore.add_argument("--sha256",required=True)
     serve = commands.add_parser("serve")
     serve.add_argument("--endpoint", required=True)
     serve.add_argument("--audience", required=True)
@@ -203,7 +312,11 @@ def main():
     serve.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     try:
-        if args.command == "serve":
+        if args.command == "backup":
+            print(json.dumps(recovery_copy(args.database,args.output),sort_keys=True))
+        elif args.command == "restore":
+            print(json.dumps(recovery_copy(args.snapshot,args.database,expected_sha256=args.sha256),sort_keys=True))
+        elif args.command == "serve":
             introspector = Introspector(args.issuer,args.endpoint,args.audience,args.client_id,
                                        os.environ.get("AGENTIC_OIDC_CLIENT_SECRET",""),ca_file=args.ca_file)
             store = DurableReports(args.database,args.issuer,introspector)

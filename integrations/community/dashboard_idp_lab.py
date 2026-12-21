@@ -5,7 +5,8 @@ Never expose token/subject/credential values or raw IdP responses in evidence.
 """
 import sqlite3
 
-from enterprise_dashboard import DurableReports, Introspector
+from enterprise_dashboard import DurableReports, Introspector, recovery_copy
+from gate_core import GateError
 
 SARIF = {"version":"2.1.0","runs":[{"results":[{"properties":{"severity":"HIGH"}}]}]}
 GOVERNANCE = {"schema_version":1,"status":"PASSED","risk_score":0,
@@ -37,6 +38,10 @@ def acceptance(path, issuer, cert, credential, finance_token, other_token, forei
     check("dashboard_real_token_role_denied",store.access(finance_token,"alpha","admin") is None)
     restarted=DurableReports(dbpath,issuer,auth)
     check("dashboard_durable_restart",restarted.access(finance_token,"alpha")["scan_total"]==1)
+    # Snapshot prior to revocation to prove recovery cannot resurrect grants.
+    snap=dbdir/"snapshot.db"
+    backup=recovery_copy(dbpath,snap)
+    check("dashboard_backup_private",snap.stat().st_mode & 0o777 == 0o600 and len(backup["sha256"])==64)
     check("dashboard_membership_revocation",restarted.revoke("alpha",finance) and
           store.access(finance_token,"alpha") is None)
     with sqlite3.connect(dbpath) as db:
@@ -44,6 +49,23 @@ def acceptance(path, issuer, cert, credential, finance_token, other_token, forei
         check("dashboard_audit_decisions", [r[0] for r in rows]==
               ["ALLOW","ALLOW","DENY","DENY","DENY","ALLOW","DENY"] and
               all(type(r[1]) is str and len(r[1])==64 for r in rows))
+    recovered_path=dbdir/"restored.db"
+    try:
+        recovery_copy(snap,recovered_path,expected_sha256="0"*64)
+    except GateError:
+        check("dashboard_backup_digest_denied",not recovered_path.exists())
+    else:
+        raise GateError("Incorrect snapshot digest accepted")
+    outcome=recovery_copy(snap,recovered_path,expected_sha256=backup["sha256"])
+    recovered=DurableReports(recovered_path,issuer,auth)
+    check("dashboard_restore_no_stale_grants",outcome["membership_reprovision_required"] and
+          recovered.access(finance_token,"alpha") is None and recovered.access(other_token,"beta") is None)
+    with sqlite3.connect(recovered_path) as db:
+        check("dashboard_restore_evidence",db.execute("SELECT count(*) FROM reports").fetchone()==(2,) and
+              db.execute("SELECT count(*) FROM access_events").fetchone()==(8,))
+    recovered.provision("beta",other,"admin",SARIF,GOVERNANCE)
+    check("dashboard_restore_reprovision_only",recovered.access(other_token,"beta","admin")["scan_total"]==1 and
+          recovered.access(finance_token,"alpha") is None)
     # Check a still-authorized principal after the real provider process exits.
     # The same bearer token cannot keep granting access through a local cache.
     def after_shutdown():

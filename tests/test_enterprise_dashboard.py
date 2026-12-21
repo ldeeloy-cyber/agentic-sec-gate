@@ -10,7 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from enterprise_dashboard import DurableReports, Introspector
+from enterprise_dashboard import DurableReports, Introspector, recovery_copy
 from gate_core import GateError
 
 ISSUER = "https://id.example.test/realms/pilot"
@@ -98,6 +98,58 @@ class EnterpriseDashboardTests(unittest.TestCase):
             path.chmod(0o644)
             with self.assertRaises(GateError):
                 DurableReports(path,ISSUER,self.auth())
+
+    def test_recovery_never_resurrects_stale_memberships(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); live=root/"live.db"; snap=root/"snapshot.db"; restored=root/"restored.db"
+            store=DurableReports(live,ISSUER,self.auth())
+            store.provision("alpha","alice","viewer",SARIF,GOV)
+            self.assertIsNotNone(store.access(TOKEN,"alpha"))
+            snapshot=recovery_copy(live,snap)
+            self.assertEqual(snap.stat().st_mode&0o777,0o600)
+            self.assertTrue(store.revoke("alpha","alice"))
+            outcome=recovery_copy(snap,restored,expected_sha256=snapshot["sha256"])
+            self.assertTrue(outcome["membership_reprovision_required"])
+            self.assertEqual(restored.stat().st_mode&0o777,0o600)
+            recovered=DurableReports(restored,ISSUER,self.auth())
+            self.assertIsNone(recovered.access(TOKEN,"alpha"))
+            with sqlite3.connect(restored) as db:
+                self.assertEqual(db.execute("SELECT decision FROM access_events ORDER BY event_id").fetchall(),[("ALLOW",),("DENY",)])
+                self.assertEqual(db.execute("SELECT count(*) FROM reports").fetchone(),(1,))
+            recovered.provision("alpha","alice","viewer",SARIF,GOV)
+            self.assertIsNotNone(recovered.access(TOKEN,"alpha"))
+            self.assertIsNone(recovered.access(TOKEN,"beta"))
+            self.assertIsNone(store.access(TOKEN,"alpha"))
+
+    def test_recovery_digest_no_overwrite_and_private_file_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); live=root/"live.db"; snap=root/"snapshot.db"; restored=root/"restored.db"
+            DurableReports(live,ISSUER,self.auth())
+            snapshot=recovery_copy(live,snap)
+            with self.assertRaises(GateError):
+                recovery_copy(snap,restored,expected_sha256="0"*64)
+            self.assertFalse(restored.exists())
+            with self.assertRaises(FileExistsError):
+                recovery_copy(live,snap)
+            self.assertEqual(recovery_copy(snap,restored,expected_sha256=snapshot["sha256"])["membership_reprovision_required"],True)
+            with self.assertRaises(FileExistsError):
+                recovery_copy(snap,restored,expected_sha256=snapshot["sha256"])
+            link=root/"link.db";link.symlink_to(snap)
+            with self.assertRaises(GateError):
+                recovery_copy(link,root/"link-output.db")
+            snap.chmod(0o644)
+            with self.assertRaises(GateError):
+                recovery_copy(snap,root/"not-private.db")
+
+    def test_recovery_schema_errors_leave_no_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); live=root/"live.db"; dest=root/"snapshot.db"
+            DurableReports(live,ISSUER,self.auth())
+            with sqlite3.connect(live) as db:
+                db.execute("CREATE TABLE unexpected (value TEXT)")
+            with self.assertRaises(GateError):
+                recovery_copy(live,dest)
+            self.assertFalse(dest.exists())
 
     def test_verified_tls_transport_and_redirect_rejection(self):
         with tempfile.TemporaryDirectory() as tmp:

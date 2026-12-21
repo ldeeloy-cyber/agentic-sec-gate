@@ -26,8 +26,8 @@ class DashboardIdpLabTests(unittest.TestCase):
             check_outage=acceptance(Path(tmp),"https://id.example.test/realms/test",Path(tmp)/"ca.pem",
                                     "synthetic-only","finance.example.signature",
                                     "other.example.signature","foreign.example.signature",require)
-            self.assertEqual(len(labels),10)
+            self.assertEqual(len(labels),15)
             online=False
             check_outage()
-            self.assertEqual(len(labels),11)
+            self.assertEqual(len(labels),16)
             self.assertEqual(labels[-1],"dashboard_live_idp_outage_denied")

@@ -29,6 +29,20 @@ Requires `AGENTIC_OIDC_CLIENT_SECRET`; optional `--ca-file` for a private CA. In
 
 Revocation is an offline operator command using the same database/issuer and `revoke --tenant alpha --subject opaque-subject-from-idp`. Online introspection is performed for every request; outages and invalid responses deny. Reports store aggregate counts, memberships retain the trusted subject, and audit stores tenant, decision, time and hashed issuer+subject (pseudonymous, not anonymous). No tokens, raw findings or raw introspection responses are stored. The audit is local, not immutable; database administrators can modify it. SQLite is single node, with serialized membership/read/audit transactions, and storage/audit failure denies access.
 
+## Offline local recovery drill
+
+Stop the dashboard and other writers, checkpoint SQLite and verify no WAL, SHM or journal sidecars remain. Use private owner-only directories (0700) and a new output path. The bounded reference recovery commands operate on an existing, trusted, quiesced dashboard database, not arbitrary SQLite uploads:
+
+```sh
+agentic-enterprise-dashboard --database pilot-state/reports.db \
+  --issuer https://id.example.test/realms/pilot backup --output pilot-state/snapshot.db
+agentic-enterprise-dashboard --database pilot-state/recovered.db \
+  --issuer https://id.example.test/realms/pilot restore --snapshot pilot-state/snapshot.db \
+  --sha256 SHA256_FROM_SEPARATE_TRUSTED_BACKUP_RECORD
+```
+
+Record the returned source digest separately from the backup and protect both under operator controls. Backups include pseudonymous subject/membership and audit metadata; never publish them, and use approved encrypted storage/retention. The operation checks private regular files, a 32 MiB budget, reference schema, SQLite integrity and foreign keys. Restore verifies the exact source digest and clears **all** memberships; it preserves report summaries and historic audit decisions, but cannot grant access until an operator explicitly re-provisions current approved membership. Never restore historical authorization automatically. Output is staged privately, then published to a new path without overwriting an existing database. Do not serve temporary recovery staging files. External authorization, retention, concurrent writers, immutable audit, encrypted storage, disaster recovery objectives and multi-node failover require independent target-environment qualification; this is not a production recovery solution.
+
 ## Acceptance before any corporate pilot
 
 | Workstream | Evidence / outstanding gate |
@@ -36,7 +50,7 @@ Revocation is an offline operator command using the same database/issuer and `re
 | Scope and deployment | Written sponsor approval, test tenant and non-production data; isolated namespace/account, approved data retention, cost and rollback owner. No actual corporation has been selected. |
 | Authentication | Real approved OIDC/Keycloak introspection, TLS/mTLS ingress and network isolation; token expiry/revocation and issuer/audience negative cases; rotation and IdP outage drill. New disposable Keycloak lab exercises real HTTPS introspection, audience isolation, tampered-token and untrusted-CA denial, separate offline memberships, local restart, member revocation and outage denial. Exact CI evidence required. Corporate IdP token rotation/revocation, ingress and tenant-specific deployment remain unqualified. |
 | Authorization | Independently provisioned tenant membership, role matrix, cross-tenant denial, separation of operator and service roles, review of object access. |
-| Durability | Restart, backup/restore with integrity and restricted ACLs; migrate to separately managed TLS PostgreSQL or equivalent for multi-node operations. SQLite is not HA. |
+| Durability | Restart and offline backup/restore with integrity, private ACLs and mandatory membership re-provisioning in the reference implementation; verify exact CI and target recovery drill. Migrate to separately managed TLS PostgreSQL or equivalent for multi-node operations. SQLite is not HA. |
 | Availability | At least two workers and multi-node infrastructure; test node loss, network partitions, shared policy and kill/rate propagation, grant concurrency, recovery, RPO/RTO measured against sponsor-approved objectives. No cluster deployment claimed. |
 | Telemetry | Authenticated remote Wazuh/OTLP collection with redaction, tenant partition and retention controls; replay/outage/alert delivery, immutable audit retention separately validated. No remote SIEM provisioned. |
 | Red team and release | Exact-commit CI, independent real model holdout and adversarial/architecture review, prior RC5 stable release approved; no bypass. |
