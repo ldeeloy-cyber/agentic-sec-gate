@@ -76,7 +76,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
 | Provider adapters | Live disposable OpenBao, HashiCorp Vault Community and Conjur OSS metadata, scoped access, revocation/key rotation; not enterprise vault deployment |
 | Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
-| AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; signed evidence verification reference; upstream model publisher attestations and training lineage remain unknown |
+| AI/ML-BOM | Observed verified model manifests/blob digests and exact fixed/adaptive evaluation corpus inventory; CycloneDX 1.6 CLI validation; signed evidence verification reference; upstream model publisher attestations and training lineage remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
 | Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |

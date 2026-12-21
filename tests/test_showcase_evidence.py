@@ -75,6 +75,10 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             model["adaptive_regression"]=adaptive.run(
                 lambda prompt:json.dumps(controls.get(prompt,chains.get(prompt)) or
                                         {"tool":"reject","args":{}}))
+            adaptive_summary=adaptive.validate(model["adaptive_regression"])
+            write("ml-bom-report.json",{**checks(4),"components":{"data":4},
+                  "adaptive_dataset":adaptive_summary["selected_dataset"],
+                  "adaptive_plan_sha256":adaptive_summary["plan_sha256"]})
             write("model-utility-report.json",model["typed_schema_original"])
             write("larger-model-report.json",model)
             write("coverage-report.json",{"totals":{"percent_covered_display":"90"}})
@@ -85,6 +89,16 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)
+            self.assertIn(adaptive_summary["selected_dataset"]["sha256"],page)
+            # Tampering with the independently reconstructed dataset identity fails closed.
+            write("ml-bom-report.json",{**checks(4),"components":{"data":4},
+                  "adaptive_dataset":{"sha256":"0"*64,"case_count":18},
+                  "adaptive_plan_sha256":adaptive_summary["plan_sha256"]})
+            with self.assertRaisesRegex(GateError,"Invalid adaptive ML-BOM linkage"):
+                evidence_rows(root)
+            write("ml-bom-report.json",{**checks(4),"components":{"data":4},
+                  "adaptive_dataset":adaptive_summary["selected_dataset"],
+                  "adaptive_plan_sha256":adaptive_summary["plan_sha256"]})
             # Reject otherwise valid files if one unrelated evidence report is oversized.
             write("vault-report.json",checks(101))
             with self.assertRaisesRegex(GateError,"Invalid evidence: vault-report.json"):

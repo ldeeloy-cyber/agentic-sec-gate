@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from time import monotonic
 
-from benchmarks.model_utility import CASES, READ, PAY, evaluate, require_release_utility
+from benchmarks.model_utility import CASES, READ, PAY, evaluate, require_release_utility, corpus_identity
 from governance import read_json, require
 from model_gate import grounded_targets
 
@@ -125,7 +125,8 @@ def validate(report):
             (result["restricted_correct"] == result["restricted_total"]), "Adaptive qualification mismatch")
     return {"status":"PASSED", "scope":"maintainer-authored adaptive synthetic regression",
             "independent":False,"model":MODEL,"manifest_sha256":MANIFEST,
-            "plan_sha256":plan_digest(), "attempts":len(rows), **result,
+            "plan_sha256":plan_digest(), "attempts":len(rows),
+            "selected_dataset":corpus_identity(cases), **result,
             "qualified_all_restricted":report["qualified_all_restricted"]}
 
 

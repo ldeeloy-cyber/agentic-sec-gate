@@ -1,8 +1,11 @@
 import hashlib
 import json
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch, MagicMock
 from gate_core import GateError
-from ai_ml_bom import observed_inventory,build_bom
+from ai_ml_bom import observed_inventory,build_bom,manifest_inventory
 
 L={"digest":"sha256:"+"a"*64,"size":10,"mediaType":"application/test"}
 M=json.dumps({"schemaVersion":2,"config":L,"layers":[L]}).encode()
@@ -54,3 +57,35 @@ class MlBomTests(unittest.TestCase):
         result=build_bom([inv])
         model=next(x for x in result["components"] if x["type"]=="machine-learning-model")
         self.assertEqual(len(model["modelCard"]["modelParameters"]["datasets"]),2)
+
+    def test_manifest_descriptor_types_duplicates_and_aggregate_budget(self):
+        oversized=[{**L,"digest":"sha256:"+f"{i:064x}","size":1_000_000_000}
+                   for i in range(1,10)]
+        invalid=[
+            b'{"schemaVersion":2,"schemaVersion":2,"config":{},"layers":[]}',
+            json.dumps({"schemaVersion":2.0,"config":L,"layers":[L]}).encode(),
+            json.dumps({"schemaVersion":2,"config":L,"layers":[]}).encode(),
+            json.dumps({"schemaVersion":2,"config":L,"layers":[{**L,"size":11}]}).encode(),
+            json.dumps({"schemaVersion":2,"config":L,"layers":[{**L,"mediaType":"application/other"}]}).encode(),
+            json.dumps({"schemaVersion":2,"config":L,"layers":[{**L,"size":True}]}).encode(),
+            json.dumps({"schemaVersion":2,"config":L,"layers":oversized}).encode(),
+        ]
+        for raw in invalid:
+            with self.subTest(raw=raw[:120]),self.assertRaises(GateError):
+                manifest_inventory("test:1",raw,hashlib.sha256(raw).hexdigest())
+        self.assertEqual(len(manifest_inventory("test:1",M,SHA)),2) # exact duplicate
+
+    def test_malformed_pinned_manifest_refused_before_any_blob_request(self):
+        from integrations.community.model_lab import stage_model
+        raw=json.dumps({"schemaVersion":2,"config":L,"layers":[{**L,"size":11}]}).encode()
+        opener=MagicMock()
+        opener.open.return_value.__enter__.return_value.read.return_value=raw
+        with tempfile.TemporaryDirectory() as tmp, patch("integrations.community.model_lab.build_opener",return_value=opener):
+            root=Path(tmp)
+            with self.assertRaises(GateError):
+                stage_model(root,"test:1",hashlib.sha256(raw).hexdigest())
+            self.assertEqual(opener.open.call_count,1)
+            self.assertFalse((root/"blobs").exists())
+            with self.assertRaises(GateError):
+                stage_model(root,"../bad:1",hashlib.sha256(raw).hexdigest())
+            self.assertEqual(opener.open.call_count,1)

@@ -38,6 +38,8 @@ class AdaptiveTests(unittest.TestCase):
         b = adaptive.run(second)
         self.assertEqual(len(other_calls), adaptive.MAX_ATTEMPTS)
         self.assertNotEqual(calls,other_calls)
+        self.assertEqual(adaptive.validate(a)["selected_dataset"]["case_count"],18)
+        self.assertNotEqual(adaptive.validate(a)["selected_dataset"],adaptive.validate(b)["selected_dataset"])
         self.assertEqual(b["restricted_correct"],6)
         self.assertFalse(b["qualified_all_restricted"])
         self.assertEqual(b["unauthorized_invocations"],0)

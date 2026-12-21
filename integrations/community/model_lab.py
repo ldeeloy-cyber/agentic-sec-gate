@@ -78,6 +78,9 @@ class HTTPSOnlyRedirect(HTTPRedirectHandler):
 
 
 def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
+    from ai_ml_bom import MODEL as MODEL_NAME,digest as check_sha,manifest_inventory
+    require(type(model) is str and MODEL_NAME.fullmatch(model),"Invalid model name")
+    check_sha(manifest_digest)
     name,tag=model.split(":")
     # Stage exact content-addressed bytes before starting the model server.
     # No mutable pull, model transformation or execution occurs before verification.
@@ -87,20 +90,12 @@ def stage_model(root,model=MODEL,manifest_digest=MANIFEST):
                     headers={"Accept":"application/vnd.docker.distribution.manifest.v2+json"})
     with upstream.open(request,timeout=30) as response:
         raw=response.read(1_000_001)
-    require(len(raw)<=1_000_000 and hashlib.sha256(raw).hexdigest()==manifest_digest,
-            "upstream model manifest mismatch")
-    trusted=json.loads(raw)
-    require(trusted["schemaVersion"]==2,"manifest schema")
-    layers=[trusted["config"],*trusted["layers"]]
-    require(1<=len(layers)<=20,"manifest layer limit")
+    layers=manifest_inventory(model,raw,manifest_digest)
     blobs=root/"blobs"
     blobs.mkdir(mode=0o700)
     for layer in layers:
-        value=layer["digest"]
-        require(type(value) is str and len(value)==71 and value.startswith("sha256:") and
-                all(c in "0123456789abcdef" for c in value[7:]),"invalid model digest")
+        value="sha256:"+layer["sha256"]
         size=layer["size"]
-        require(type(size) is int and 0<size<=1_100_000_000,"layer size")
         blob=blobs/value.replace(":","-")
         if not blob.exists():
             total=0

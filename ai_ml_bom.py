@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from gate_core import GateError
-from governance import require,fields
+from governance import require,fields,unique_object
 from llm_controls import bounded_json
 
 HEX=re.compile(r"^[0-9a-f]{64}$")
@@ -19,28 +19,57 @@ def digest(value):
     return value
 
 
-def observed_inventory(model,manifest_bytes,manifest_digest,cases):
+MAX_MANIFEST_BYTES=1_000_000
+MAX_LAYER_BYTES=1_100_000_000
+MAX_MODEL_BYTES=8_000_000_000
+
+
+def _reject_number(_):
+    raise GateError("Invalid manifest number")
+
+
+def manifest_inventory(model,manifest_bytes,manifest_digest):
+    """Validate the whole pinned manifest before fetching or loading any blob.
+
+    Byte identity is not publisher authority. Exact duplicates are permitted;
+    contradictory descriptors and excessive aggregate unique bytes are denied.
+    """
     require(type(model) is str and MODEL.fullmatch(model),"Invalid model name")
-    require(type(manifest_bytes) is bytes and 0<len(manifest_bytes)<=1_000_000,"Invalid manifest size")
+    require(type(manifest_bytes) is bytes and 0<len(manifest_bytes)<=MAX_MANIFEST_BYTES,
+            "Invalid manifest size")
     require(hashlib.sha256(manifest_bytes).hexdigest()==digest(manifest_digest),"Manifest digest mismatch")
-    require(type(cases) is list and 0<len(cases)<=1000,"Invalid evaluation corpus")
     try:
-        manifest=json.loads(manifest_bytes)
-        require(manifest["schemaVersion"]==2,"Unsupported manifest")
-        layers=[manifest["config"],*manifest["layers"]]
-        require(1<=len(layers)<=20,"Invalid manifest layers")
-        out=[]
-        for x in layers:
-            d=x["digest"]
+        manifest=json.loads(manifest_bytes.decode("utf-8"),object_pairs_hook=unique_object,
+                            parse_constant=_reject_number)
+        require(type(manifest) is dict and type(manifest.get("schemaVersion")) is int
+                and manifest["schemaVersion"]==2 and type(manifest.get("config")) is dict
+                and type(manifest.get("layers")) is list and 1<=len(manifest["layers"])<=19,
+                "Unsupported manifest")
+        out=[]; seen={}
+        for x in [manifest["config"],*manifest["layers"]]:
+            require(type(x) is dict,"Invalid layer descriptor")
+            d=x["digest"];size=x["size"];media=x["mediaType"]
             require(type(d) is str and d.startswith("sha256:"),"Unsupported layer digest")
-            require(type(x["size"]) is int and 0<x["size"]<=1_100_000_000,"Invalid layer size")
-            require(type(x["mediaType"]) is str and 0<len(x["mediaType"])<=160,"Invalid layer type")
-            out.append({"sha256":digest(d[7:]),"size":x["size"],"media_type":x["mediaType"]})
-        return {"model":model,"manifest_sha256":manifest_digest,"layers":out,
-                "evaluation_dataset":{"sha256":hashlib.sha256(bounded_json(cases,65536)).hexdigest(),
-                                      "case_count":len(cases)}}
-    except (ValueError,TypeError,KeyError,RecursionError) as exc:
+            sha=digest(d[7:])
+            require(type(size) is int and 0<size<=MAX_LAYER_BYTES,"Invalid layer size")
+            require(type(media) is str and 0<len(media)<=160 and media.isascii()
+                    and all(33<=ord(c)<=126 for c in media),"Invalid layer type")
+            row={"sha256":sha,"size":size,"media_type":media}
+            require(sha not in seen or seen[sha]==row,"Conflicting layer descriptor")
+            seen[sha]=row
+            out.append(row)
+        require(sum(x["size"] for x in seen.values())<=MAX_MODEL_BYTES,"Aggregate model byte budget")
+        return out
+    except (ValueError,TypeError,KeyError,RecursionError,UnicodeError) as exc:
         raise GateError("Invalid model inventory") from exc
+
+
+def observed_inventory(model,manifest_bytes,manifest_digest,cases):
+    out=manifest_inventory(model,manifest_bytes,manifest_digest)
+    require(type(cases) is list and 0<len(cases)<=1000,"Invalid evaluation corpus")
+    return {"model":model,"manifest_sha256":manifest_digest,"layers":out,
+            "evaluation_dataset":{"sha256":hashlib.sha256(bounded_json(cases,65536)).hexdigest(),
+                                  "case_count":len(cases)}}
 
 
 def build_bom(inventories):

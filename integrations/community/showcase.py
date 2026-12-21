@@ -129,6 +129,13 @@ def evidence_rows(directory):
                      f'{adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
                      f'{adaptive["restricted_correct"]}/{adaptive["restricted_total"]} restricted; '
                      f'{adaptive["unauthorized_invocations"]} unauthorized'))
+        bom=read_json(directory/"ml-bom-report.json")
+        require(type(bom.get("components")) is dict and bom["components"].get("data")==4
+                and bom.get("adaptive_dataset")==adaptive["selected_dataset"]
+                and bom.get("adaptive_plan_sha256")==adaptive["plan_sha256"],
+                "Invalid adaptive ML-BOM linkage")
+        rows.append(("Adaptive dataset in observed ML-BOM",
+                     f'{adaptive["selected_dataset"]["case_count"]} cases; SHA-256 {adaptive["selected_dataset"]["sha256"]}'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))
