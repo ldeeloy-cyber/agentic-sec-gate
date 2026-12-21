@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc5 — release candidate for reference/lab use, not production certification**
+**v3.1.0a1 — Enterprise reference candidate, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -11,6 +11,8 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19) on 2026-12-20; main commit [11d4f2d](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/11d4f2d5c57926fe0d1feb06a7f2e5a21146faf2). Exact approved PR source [36bfb36](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/36bfb36060647590c9be57274a6566ca4d667b25) passed [11/11 required checks, 228 tests and 91% coverage](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50353473700), including actual K3s same-Pod socket recovery (20/20 lab checks). CodeQL #10/#11 closed as fixed. Main post-merge [run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50637158210) requires its own evidence.
 
 RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) incorporates the approved RC4 fixes, adds generated adversarial authorization tests and pins patched build/runtime dependencies. See [stable release gates](docs/STABLE_RELEASE.md) and [roadmap](docs/ROADMAP.md). RC5 evidence is not inherited from RC4; independent approval, external corpus/adaptive evaluation and GA release gates remain required. No stable release or production certification is claimed.
+
+This stacked Enterprise candidate adds an online token-introspection, durable SQLite tenant/RBAC and decision-audit Command Center reference. See [Enterprise pilot](docs/ENTERPRISE_PILOT.md) for setup, trust boundaries and acceptance.
 
 ## Architecture
 
@@ -76,7 +78,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
 | AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; upstream training lineage and publisher attestations remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
-| Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
+| Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
 | Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
 | LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; independent adaptive Garak/PyRIT evaluation pending |

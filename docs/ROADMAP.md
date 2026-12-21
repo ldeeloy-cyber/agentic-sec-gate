@@ -186,6 +186,11 @@ Main first run 50637158210 failed in the K3s CRI stop RPC with DeadlineExceeded;
 - Enterprise previous head `d1942175` passed 11/11 [run 50638434104](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50638434104), 244 tests and 95 community controls, including eleven real Keycloak/Command Center controls. Stacked PR must reconcile new RC5 and run fresh CI. No production IdP, HA or remote SIEM claim.
 - Baseline remains 19/24 validated reference deliveries; four partial and one pending. P0 main provenance and corrected RC5 review; P1 independently authored private corpus plus actual Garak/PyRIT, detection and model provenance; P2 remote SIEM and multi-node HA in authorized isolated environment; P3 stable publication after all gates. No manufactured reviewer evidence or goalpost changes.
 
+### Stage 3 candidate continuation
+Enterprise PR #21 remains stacked on the reconciled RC5; disposable Keycloak lab passed 95 controls on the previous exact head. Add offline backup/restore evidence with explicit membership re-provisioning; no production pilot or multi-node HA claim.
+
+P0.1: exact main push run [50878122809](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50878122809) succeeded including SARIF and wheel attestation [84767690](https://github.com/ldeeloy-cyber/agentic-sec-gate/attestations/84767690). Wheel SHA-256 `84b050b8f3539292efe1cfcc5236a29835b44539886830b56eea80d4973556c6` (RC4). P2.1: add private offline bounded SQLite backup and verified-digest restore to a new path; restore discards all historical membership grants, preserves report/audit evidence and requires fresh trusted provisioning. Five new real IdP lab scenario checks cover private snapshot, incorrect digest denial, stale authorization denial, preserved evidence and explicit re-provisioning. Unit and orchestration tests are not target recovery or multi-node evidence; exact CI and independent review remain required.
+
 
 ## 2026-12-21 — RC5 security follow-up
 
