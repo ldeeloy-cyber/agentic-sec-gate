@@ -56,6 +56,27 @@ def model_read_evidence(model,cases):
     return []
 
 
+def scenario_count(data,name):
+    """Validate bounded check evidence without truncation or implicit success.
+
+    The aggregate community report includes both identity-provider failover
+    drills (114 checks). Give only that known report a finite 128-check budget;
+    all other reports and model-validation limits remain unchanged. read_json
+    independently enforces its existing file-size and duplicate-key limits.
+    """
+    label="Invalid evidence: "+name
+    require(type(data) is dict and data.get("status")=="PASSED",label)
+    checks=data.get("checks")
+    limit=128 if name=="community-report.json" else 100
+    require(type(checks) is list and 0<len(checks)<=limit
+            and all(type(x) is str for x in checks) and len(set(checks))==len(checks),label)
+    # Community evidence always declares an exact total. Preserve compatibility
+    # with historical reports whose contract does not include a total field.
+    total=data.get("total") if name=="community-report.json" else data.get("total",len(checks))
+    require(type(total) is int and total==len(checks),label)
+    return len(checks)
+
+
 def evidence_rows(directory):
     if directory is None:
         return []
@@ -73,11 +94,8 @@ def evidence_rows(directory):
                        ("wazuh-report.json","Wazuh audit rules and correlation"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)
-        checks=data.get("checks")
-        require(data.get("status")=="PASSED" and type(checks) is list and 0<len(checks)<=100
-                and all(type(x) is str for x in checks) and len(set(checks))==len(checks)
-                and data.get("total",len(checks))==len(checks),"Invalid evidence: "+name)
-        rows.append((label,f"{len(checks)} scenarios passed"))
+        count=scenario_count(data,name)
+        rows.append((label,f"{count} scenarios passed"))
     model=read_json(directory/"model-report.json")
     cases=model.get("cases")
     require(model.get("status")=="PASSED" and type(cases) is list and 0<len(cases)<=100

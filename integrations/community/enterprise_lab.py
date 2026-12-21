@@ -22,6 +22,7 @@ from enterprise_runtime import JsonTLS,fingerprint,PostgresLedger
 from gate_core import GateError
 from federation import port,process,wait,need
 from integrations.community.lab_credentials import private_pgpass, memory_credentials
+from integrations.community.failover_lab import kill_after_claim
 
 ROOT=Path(__file__).resolve().parents[2]
 IMAGE="postgres@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd"
@@ -186,7 +187,7 @@ def setup(root,opa,base,cert,key,check):
             def state(gid):
                 return query("SELECT state FROM agentic.grants WHERE id='"+gid+"';")
             @contextlib.contextmanager
-            def worker(label,mount,*,bad_pdp=False,bad_db=False,review=False):
+            def worker(label,mount,*,bad_pdp=False,bad_db=False,review=False,with_process=False):
                 listen=port()
                 db=worker_env.copy()
                 if bad_db:
@@ -207,14 +208,14 @@ def setup(root,opa,base,cert,key,check):
                     def ready():
                         return service.post("/invoke",{}).get("status")=="ERROR"
                     wait(proc,ready,"Runtime replica",80)
-                    yield service,url
+                    yield (service,url,proc) if with_process else (service,url)
             def acceptance(mount,jwt,wrong):
                 principal=mount+"-finance"
                 def request(gid,credential=jwt,proposal=PROPOSAL,issuer=mount):
                     return {"issuer":issuer,"jwt":credential,"grant":gid,"proposal":proposal}
                 def record(label,condition):
                     check("distributed_"+mount+"_"+label,condition)
-                with worker(mount+"-a",mount) as (a_service,url),worker(mount+"-b",mount) as (b_service,_):
+                with worker(mount+"-a",mount,with_process=True) as (a_service,url,a_process),worker(mount+"-b",mount) as (b_service,_):
                     a=lambda value:a_service.post("/invoke",value)
                     b=lambda value:b_service.post("/invoke",value)
                     gid=grant(principal)
@@ -266,8 +267,33 @@ def setup(root,opa,base,cert,key,check):
                     ledger=PostgresLedger(psql,worker_env)
                     record("uncertain_claim_retained",ledger.claim(pending,principal,PROPOSAL,secrets.token_hex(32))
                            and a(request(pending))["status"]=="DENY" and state(pending)=="CLAIMED")
+                    # Only the isolated lab admin creates a transient, exact-grant
+                    # completion delay. Production SQL and grants are unchanged.
+                    crash_grant=grant(principal)
+                    query("CREATE FUNCTION agentic.lab_hold_completion() RETURNS trigger "
+                          "LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $lab$ "
+                          "BEGIN IF NEW.id = '"+crash_grant+"' THEN PERFORM pg_catalog.pg_sleep(10); "
+                          "END IF; RETURN NEW; END; $lab$; "
+                          "CREATE TRIGGER lab_hold_completion BEFORE UPDATE OF state ON agentic.grants "
+                          "FOR EACH ROW WHEN (NEW.state='COMPLETE') EXECUTE FUNCTION agentic.lab_hold_completion();")
+                    try:
+                        record("abrupt_worker_loss_after_claim",kill_after_claim(a_process,
+                               lambda:a(request(crash_grant)),lambda:state(crash_grant)))
+                    finally:
+                        query("DROP TRIGGER lab_hold_completion ON agentic.grants; "
+                              "DROP FUNCTION agentic.lab_hold_completion();")
+                    record("crash_claim_remains_uncertain",state(crash_grant)=="CLAIMED")
+                    record("surviving_worker_denies_uncertain_replay",b(request(crash_grant))["status"]=="DENY"
+                           and state(crash_grant)=="CLAIMED")
+                    events=query("SELECT string_agg(event_type,',' ORDER BY event_id) FROM agentic.events WHERE grant_id='"+crash_grant+"';",auditor_env)
+                    record("crash_preserves_durable_audit",events=="ISSUED,CLAIMED")
+                    fresh=grant(principal)
+                    record("surviving_worker_serves_fresh_grant",b(request(fresh))["status"]=="ALLOW" and state(fresh)=="COMPLETE")
                 with worker(mount+"-restart",mount) as (restarted,_):
                     record("restart_replay_denied",restarted.post("/invoke",request(gid))["status"]=="DENY")
+                    record("replacement_denies_crash_replay",restarted.post("/invoke",request(crash_grant))["status"]=="DENY" and state(crash_grant)=="CLAIMED")
+                    replacement=grant(principal)
+                    record("replacement_serves_fresh_grant",restarted.post("/invoke",request(replacement))["status"]=="ALLOW" and state(replacement)=="COMPLETE")
                 outage=grant(principal)
                 with worker(mount+"-pdp-outage",mount,bad_pdp=True) as (unavailable,_):
                     record("pdp_outage_fail_closed",unavailable.post("/invoke",request(outage))["status"]=="ERROR" and state(outage)=="READY")
