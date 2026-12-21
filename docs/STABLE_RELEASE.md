@@ -14,7 +14,7 @@ GitHub Dependabot reported three open development-scope alerts on main:
 - [#1](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/dependabot/1), high, wheel CVE-2026-24049; patched at 0.46.2. Candidate pins wheel 0.48.0 (PR #13).
 - [#2](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/dependabot/2), moderate, setuptools CVE-2026-59890; patched at 83.0.0.
 - [#3](https://github.com/ldeeloy-cyber/agentic-sec-gate/security/dependabot/3), low, setuptools GHSA-xmj3-9gf7-h52w; patched at 84.1.0. Candidate pins setuptools 84.2.1 (PR #17), covering both alerts.
-- PyYAML 6.0.4 (PR #15) updates the runtime declaration and requirements together. Build pins in pyproject and requirements-build.txt now agree; the actual CI package job installs the build requirements before building.
+- PyYAML 6.0.5 (PR #15; [upstream release notes](https://github.com/yaml/pyyaml/releases/tag/6.0.5), CVE-2026-142207) updates the runtime declaration and requirements together; regression tests enforce the corrected minimum. Build pins in pyproject and requirements-build.txt now agree; the actual CI package job installs the build requirements before building.
 - Major Actions upgrades #11/#12/#14/#16 are separate compatibility work, not security-alert dismissals. Preserve pinned SHAs, permissions, mandatory job names and trusted base policy.
 
 These are candidate remediations. Validate exact-head package and dependency installation on Python 3.10–3.13, main-only checks and alert state after reviewed merge. No alert dismissed and none declared closed solely from a version bump.
