@@ -79,3 +79,14 @@ For the selected grounded model, the frozen original corpus has two restricted c
 ### Authenticated SIEM intake reference
 
 See [SIEM_REMOTE_REFERENCE.md](SIEM_REMOTE_REFERENCE.md). Separate loopback mTLS receiver process uses independently configured certificate pins, tenant/exporter-scoped pseudonymous identifiers, atomically committed bounded SQLite deduplication and process-restart recovery. The pinned Wazuh manager lab consumes only committed projections through localfile and tests real tenant-scoped correlation. Full actual container CI remains required; remote corporate host/indexer, immutable retention and end-to-end delivery are separate unqualified scopes.
+
+
+### Offline delivery reconciliation extension
+
+The SIEM lab stages certificate-scoped committed records in bounded persistent
+batches, verifies an actual separate private file copy, and resumes from the
+committed scope cursor after subprocess restart. The staged batch is replayable
+until the exact copy is verified; missing, partial and foreign copies fail
+closed, and repeat confirmation is idempotent. The verified projections feed
+the live Wazuh localfile. This does not assert authenticated remote indexing,
+encrypted spool, immutable retention or production acceptance.

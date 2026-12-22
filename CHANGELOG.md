@@ -4,6 +4,7 @@
 
 - Read-only Command Center with live HTTPS token-introspection transport, pinned configured issuer origin, strict issuer/audience/access-token/expiry checks, operator-managed tenant/role membership and durable SQLite report/audit storage.
 - Local TLS, negative claim, restart, tenant isolation, revocation and fail-closed audit tests; packaged CLI and coverage entry. No production IdP or distributed HA acceptance asserted.
+- Bounded incremental SIEM delivery ledger with crash-safe, no-replace file publication, scoped replay and exact downstream-copy reconciliation; independent process and Wazuh reference acceptance. Not an authenticated indexer receipt or immutable retention.
 - Staged pilot and operational acceptance checklist. Requires RC5 qualification first.
 
 ## 3.0.0rc5 (stable-release candidate, not GA)

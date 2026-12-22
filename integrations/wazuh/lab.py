@@ -192,7 +192,7 @@ def main():
 
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
-    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON rules and live localfile, separate loopback mTLS intake process, durable tenant-scoped event replay ledger, no indexer",
+    print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON rules and live localfile, separate loopback mTLS intake process, durable tenant-scoped event replay ledger and verified incremental file copies, no indexer",
                       "checks":checks,"total":len(checks),"image_digest":IMAGE},indent=2))
 
 

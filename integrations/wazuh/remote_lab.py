@@ -9,6 +9,7 @@ import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
+from integrations.wazuh.delivery import publish, read_copy
 from integrations.wazuh.remote_ingest import (
     Store, fingerprint, send_rows, canonical,
 )
@@ -147,4 +148,60 @@ def run(root, rows):
               and recovered.export("beta") == b)
         check("remote_replay_after_restart", send(endpoint, rows, alpha)["duplicates"] == len(rows)
               and recovered.export("alpha") == a)
-    return checks, a, b
+    # The downstream reference is a separate private filesystem copy, not an
+    # authenticated indexer receipt. Run every ledger command in a fresh process.
+    spool, destination = root / "spool", root / "downstream"
+    for directory in (spool, destination):
+        directory.mkdir(mode=0o700)
+
+    def command(operation, tenant, *args, exit_code=0):
+        result = subprocess.run([sys.executable, "-m", "integrations.wazuh.delivery",
+                                 operation, "--state", str(state), "--tenant", tenant,
+                                 "--exporter", "workload", *args],
+                                cwd=ROOT, capture_output=True, text=True, timeout=15)
+        need(result.returncode == exit_code, "Delivery subprocess failed")
+        return json.loads(result.stdout) if exit_code == 0 else None
+
+    def stage(tenant, limit):
+        return command("stage", tenant, "--output", str(spool), "--limit", str(limit))
+
+    def reconcile(tenant, result, path, exit_code=0):
+        return command("reconcile", tenant, "--batch-id", result["batch_id"],
+                       "--downstream-copy", str(path), exit_code=exit_code)
+
+    def copy(result):
+        return publish(destination, result["filename"],
+                       read_copy(spool / result["filename"]))
+
+    first = stage("alpha", 2)
+    check("delivery_incremental_batch_staged", first["status"] == "STAGED"
+          and first["event_count"] == 2)
+    reconcile("alpha", first, destination / "unavailable.jsonl", exit_code=2)
+    check("delivery_unavailable_copy_does_not_advance", stage("alpha", 500) == first)
+    raw = read_copy(spool / first["filename"])
+    partial = publish(destination, "partial.jsonl", raw.splitlines(keepends=True)[0])
+    reconcile("alpha", first, partial, exit_code=2)
+    check("delivery_partial_copy_does_not_advance", stage("alpha", 500) == first)
+    first_copy = copy(first)
+    reconcile("beta", first, first_copy, exit_code=2)
+    check("delivery_foreign_scope_rejected", stage("alpha", 500) == first)
+    receipt = reconcile("alpha", first, first_copy)
+    check("delivery_exact_copy_verified", receipt["status"] == "COPY_VERIFIED"
+          and not receipt["already_verified"] and receipt["sha256"] == first["sha256"])
+    second = stage("alpha", 500)
+    check("delivery_cursor_resumes_after_restart", second["event_count"] == len(a)-2
+          and second["first_seq"] > first["last_seq"])
+    check("delivery_lost_receipt_idempotent", reconcile("alpha", first, first_copy)["already_verified"]
+          and stage("alpha", 1) == second)
+    second_copy = copy(second)
+    reconcile("alpha", second, second_copy)
+    beta_batch = stage("beta", 500)
+    beta_copy = copy(beta_batch)
+    reconcile("beta", beta_batch, beta_copy)
+    delivered_a = [json.loads(line) for path in (first_copy, second_copy)
+                   for line in read_copy(path).splitlines()]
+    delivered_b = [json.loads(line) for line in read_copy(beta_copy).splitlines()]
+    check("delivery_verified_copies_match_committed_partitions", delivered_a == a
+          and delivered_b == b and stage("alpha", 500)["status"] == "UP_TO_DATE"
+          and stage("beta", 500)["status"] == "UP_TO_DATE")
+    return checks, delivered_a, delivered_b
