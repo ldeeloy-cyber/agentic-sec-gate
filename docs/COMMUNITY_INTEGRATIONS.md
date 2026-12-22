@@ -90,3 +90,16 @@ until the exact copy is verified; missing, partial and foreign copies fail
 closed, and repeat confirmation is idempotent. The verified projections feed
 the live Wazuh localfile. This does not assert authenticated remote indexing,
 encrypted spool, immutable retention or production acceptance.
+
+
+### Shared admission control extension
+
+The fresh PostgreSQL schema serializes new grant claims and review approvals
+with a persistent stop latch. Exact authenticated principal budgets are
+provisioned by the trusted owner; missing policy/state, exhausted budget and
+backward clock deny. Claim and budget charge share one transaction. A dedicated
+operator can stop but cannot execute or approve grants, and no runtime reset
+exists. Pre-stop claims may finish recording the outcome; multi-node and
+external-effect cancellation are not established. The existing 128-check
+community evidence cap is unchanged. See [failover reference](FAILOVER_REFERENCE.md)
+for deployment/migration constraints and the live test scope.

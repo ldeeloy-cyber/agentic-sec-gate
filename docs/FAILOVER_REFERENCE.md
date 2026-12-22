@@ -50,3 +50,82 @@ not truncate results. Parser regression tests exercise the actual 114-check
 size, the upper bound, duplicates and malformed/failed evidence, and a complete
 showcase render. New exact-head CI must qualify the fix; a prior successful
 community job alone is not full pipeline acceptance. No production HA claim.
+
+
+## Shared admission control and operator stop (P2.3)
+
+A new, **fresh-schema reference** places shared admission in PostgreSQL, not
+in-process worker counters. Use dedicated, non-inheriting service logins:
+`agentic_worker`, `agentic_reviewer`, `agentic_auditor` and
+`agentic_operator`; `agentic_owner` is a non-login, non-superuser schema
+owner. The trusted administrator provisions these roles and applies
+`integrations/enterprise/schema.sql` to a new disposable database. There is
+no automated migration for an existing ledger. Never drop an existing ledger
+or reissue uncertain grants to upgrade. A separately reviewed, backed-up
+migration must retain grants, stop state, quota state, and audit evidence.
+The new worker calls `agentic.claim_guarded` and the reviewer calls
+`agentic.approve_guarded`; missing functions fail closed rather than falling
+back to older unguarded functions. Old workers cannot use the new schema's
+removed entry points.
+
+The trusted owner provisions a budget for each exact principal fingerprint
+(as computed by `enterprise_runtime.fingerprint` from the authenticated
+principal, not a client-provided counter). Example for an isolated lab:
+
+```sh
+python -c 'from enterprise_runtime import fingerprint; print(fingerprint("spire-finance"))'
+```
+
+Using only a trusted administrator session, substitute that exact digest in
+this provisioning statement and repeat for the independently authorized
+Keycloak principal as required:
+
+```sql
+INSERT INTO agentic.claim_limits(principal,max_claims,window_seconds)
+VALUES ('REPLACE_WITH_EXACT_64_HEX_PRINCIPAL_FINGERPRINT',100,600);
+```
+
+- A missing singleton control row or missing budget is a denial. The bounded
+  quota (1–1000 successful claims per 60–3600 seconds) is anchored at the first
+  accepted claim/reset after expiry, evaluated using the database clock.
+  This limits **successful grant claims**, not all authentication or network
+  requests; ingress throttling and DoS protection remain external.
+- The lock order is shared control, scoped budget, then grant update. The
+  claim transition, audit and quota charge commit in one transaction.
+  A denied or already-consumed grant never increments the counter. Concurrent
+  workers with different grant IDs observe the same quota. Database outages
+  and uncertain query results fail closed without client retries. Backward
+  database time relative to a window start denies rather than resetting it.
+- The separate operator login runs the fixed SQL function (TLS with
+  `sslmode=verify-full`, independently managed credentials):
+
+```sql
+SELECT agentic.stop_runtime();
+```
+
+  STOP persists globally and serializes with new claims and approvals; the
+  first commit creates a durable actor/timestamp audit event. Subsequent calls
+  are idempotent. No runtime or reviewer reset function exists. A previously
+  committed claim **may complete its audit** after STOP; the function does not
+  cancel already-running work or undo external effects. An uncertain claim
+  must never be released or replayed. Any deliberate recovery/re-enable must
+  be a separately authorized maintenance procedure, not worker automation.
+  Worker, reviewer and auditor cannot stop or change the latch/budget; operator
+  cannot claim, approve, complete or edit audit rows.
+
+The reference serializes admission through one database lock; this is a
+deliberate conservative design, not horizontal database throughput or
+availability. The new live checks race two distinct grants against a
+one-claim budget for each real issuer, test absent policy, a fresh worker with
+an exhausted budget, simulated backward clock and elapsed window, missing
+control row, operator-only stop, both workers and reviewer after committed
+stop, in-flight audit completion, restart persistence and idempotent stop
+audit. Clock manipulation and missing-row restoration are explicitly
+disposable owner-driven test fixtures, not production reset operations.
+All acceptance claims require exact CI evidence.
+
+Still unqualified: separate hosts/UIDs, HA PostgreSQL/OPA/identity plane,
+target network default-deny egress, externally enforced ingress throttling,
+SLO/RPO/RTO and recovery drills, real side-effect fencing, immutable remote
+audit and independent target pilot. No production HA or release approval is
+implied by this reference.
