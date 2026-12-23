@@ -69,7 +69,8 @@ def main():
                                 "adaptive_selected_dataset_link","cyclonedx_schema"],
                       "total":4,"components":counts,
                       "adaptive_dataset":verified["selected_dataset"],
-                      "adaptive_plan_sha256":verified["plan_sha256"]},indent=2))
+                      "adaptive_plan_sha256":verified["plan_sha256"],
+                      "adaptive_generation_profile":verified["generation_profile"]},indent=2))
 
 
 if __name__=="__main__":

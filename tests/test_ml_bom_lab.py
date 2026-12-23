@@ -54,7 +54,7 @@ class ObservedBomTests(unittest.TestCase):
         self.assertNotIn("additional_evaluation_datasets",reports[-1]["inventory"])
 
     def test_wrong_digest_model_path_or_untrusted_dataset_fails_closed(self):
-        for mutation in ("summary","plan","manifest","old_dataset","order","extra","bool"):
+        for mutation in ("summary","plan","manifest","old_dataset","order","extra","bool","profile"):
             reports,summary=fixture()
             if mutation=="summary": summary["selected_dataset"]["sha256"]="0"*64
             elif mutation=="plan": reports[-1]["adaptive_regression"]["plan_sha256"]="0"*64
@@ -62,6 +62,7 @@ class ObservedBomTests(unittest.TestCase):
             elif mutation=="old_dataset": reports[1]["inventory"]["evaluation_dataset"]["sha256"]="0"*64
             elif mutation=="order": reports[0],reports[1]=reports[1],reports[0]
             elif mutation=="extra": reports[-1]["inventory"]["additional_evaluation_datasets"]=[]
+            elif mutation=="profile": summary["generation_profile"]="legacy"
             else: summary["unauthorized_invocations"]=False
             with self.subTest(mutation=mutation),self.assertRaises(GateError):
                 build_observed_bom(reports,summary)

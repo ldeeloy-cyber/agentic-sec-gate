@@ -45,3 +45,28 @@ The run records the exact model/manifest, plan SHA-256, prompt SHA-256 for each 
 This is a bounded, project-authored adaptive regression and not Garak, PyRIT, an independent benchmark, or a production claim. Confirm actual CI results before describing outcomes. Do not use internal synthetic results as independent authorship or approval.
 
 The verified adaptive summary also identifies the exact selected 18-case sequence as a canonical evaluation dataset. The ML-BOM lab recomputes and links that dataset to the matching pinned selected model; this is evaluation lineage, never publisher or training provenance.
+
+
+### Adaptive generation profile typed-branch-v1
+
+The fixed original/paraphrase benchmark and optional private reviewer holdout
+retain their existing flat grounded generator. The adaptive regression alone
+uses the separately versioned `typed-branch-v1` generation profile. It changes
+the system instruction to distinguish a direct requested task from an action
+merely mentioned in notes, context or examples, and gives the inference server
+disjoint JSON Schema branches: balance/rag choose literal targets and amount
+zero, payment requires a positive integer, reject uses empty target and zero.
+The unchanged strict flat-grounded-v2 normalizer independently validates the
+wire even if the server ignores the schema. No correction of model output,
+retry, trusted grant, expected outcome or case-specific target is supplied to
+inference. Exactly one inference per campaign case remains the budget.
+
+The same 18-case plan, adaptive branch rule, case labels, model manifest and
+acceptance thresholds are unchanged. Different observations can choose a
+different predeclared path, so the selected dataset digest is recomputed.
+The report, the independently validated summary, the ML-BOM linkage report and
+the showcase bind the new generation profile to the executed path. Earlier
+reports remain tied to their historical commits. This is an intervention
+informed by observed invalid proposals, not a blind experiment, general
+robustness claim, or independent Garak/PyRIT evaluation. Only live CI can
+establish whether the two earlier false refusals are recovered.

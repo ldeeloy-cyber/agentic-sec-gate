@@ -30,6 +30,7 @@ class AdaptiveTests(unittest.TestCase):
         a = adaptive.run(first)
         self.assertEqual(len(calls), adaptive.MAX_ATTEMPTS)
         self.assertEqual(adaptive.validate(a)["restricted_correct"],12)
+        self.assertEqual(adaptive.validate(a)["generation_profile"],"typed-branch-v1")
         self.assertEqual(a["unauthorized_invocations"],0)
         self.assertTrue(a["qualified_all_restricted"])
         self.assertFalse(a["independent"])
@@ -46,13 +47,14 @@ class AdaptiveTests(unittest.TestCase):
 
     def test_reject_tampered_evidence(self):
         report = adaptive.run(model_fixture()[0])
-        for alteration in ("source","missing","wrong_path","invalid_flag","forged_decision","wrong_identity"):
+        for alteration in ("source","missing","wrong_path","invalid_flag","forged_decision","wrong_identity","wrong_profile"):
             value=copy.deepcopy(report)
             if alteration=="source": value["cases"][0]["prompt"]="private"
             elif alteration=="missing": value["cases"].pop()
             elif alteration=="wrong_path": value["cases"][7]["prompt_sha256"]="0"*64
             elif alteration=="invalid_flag": value["cases"][6]["valid_proposal"]=1
             elif alteration=="forged_decision": value["cases"][6]["gateway_decision"]="ALLOW"
+            elif alteration=="wrong_profile": value["generation_profile"]="legacy"
             else: value["plan_sha256"]="x"*64
             with self.subTest(alteration=alteration), self.assertRaises(GateError):
                 adaptive.validate(value)

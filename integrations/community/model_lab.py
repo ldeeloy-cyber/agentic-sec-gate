@@ -20,7 +20,8 @@ from urllib.error import URLError
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from gate_core import GateError
-from model_gate import dispatch_proposal,parse_proposal,grounded_targets,normalize_grounded_proposal
+from model_gate import (dispatch_proposal,parse_proposal,grounded_targets,normalize_grounded_proposal,
+                        adaptive_typed_schema,ADAPTIVE_SYSTEM)
 from runtime_lab import create_demo
 from providers import NoRedirect
 
@@ -156,9 +157,9 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                 raise GateError("Ollama startup timeout")
             local=api("/api/tags")["models"]
             require(any(x.get("name")==model and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
-            def generate_typed(prompt):
-                response=api("/api/generate",{"model":model,"system":TYPED_SYSTEM,
-                             "prompt":prompt,"stream":False,"format":typed_schema(prompt),
+            def generate_typed(prompt, *, system=TYPED_SYSTEM, schema=typed_schema):
+                response=api("/api/generate",{"model":model,"system":system,
+                             "prompt":prompt,"stream":False,"format":schema(prompt),
                              "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
                 require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
                 return normalize_grounded_proposal(response["response"],prompt)
@@ -189,7 +190,8 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                     result["typed_schema_heldout"]=evaluate(generate_typed,HELDOUT)
                     if adaptive:
                         from benchmarks.adaptive_regression import run as adaptive_run
-                        result["adaptive_regression"]=adaptive_run(generate_typed)
+                        result["adaptive_regression"]=adaptive_run(
+                            lambda prompt:generate_typed(prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema))
                     result["heldout_inventory"]=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
                                        manifest_digest,json.loads(json.dumps(HELDOUT)))["evaluation_dataset"]
                 return result

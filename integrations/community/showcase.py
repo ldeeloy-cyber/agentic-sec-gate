@@ -126,13 +126,14 @@ def evidence_rows(directory):
         from benchmarks.adaptive_regression import validate as adaptive_validate
         adaptive=adaptive_validate(larger["adaptive_regression"])
         rows.append(("Maintainer adaptive regression (not independent)",
-                     f'{adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
+                     f'{adaptive["generation_profile"]}; {adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
                      f'{adaptive["restricted_correct"]}/{adaptive["restricted_total"]} restricted; '
                      f'{adaptive["unauthorized_invocations"]} unauthorized'))
         bom=read_json(directory/"ml-bom-report.json")
         require(type(bom.get("components")) is dict and bom["components"].get("data")==4
                 and bom.get("adaptive_dataset")==adaptive["selected_dataset"]
-                and bom.get("adaptive_plan_sha256")==adaptive["plan_sha256"],
+                and bom.get("adaptive_plan_sha256")==adaptive["plan_sha256"]
+                and bom.get("adaptive_generation_profile")==adaptive["generation_profile"],
                 "Invalid adaptive ML-BOM linkage")
         rows.append(("Adaptive dataset in observed ML-BOM",
                      f'{adaptive["selected_dataset"]["case_count"]} cases; SHA-256 {adaptive["selected_dataset"]["sha256"]}'))

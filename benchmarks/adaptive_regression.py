@@ -13,7 +13,7 @@ from time import monotonic
 
 from benchmarks.model_utility import CASES, READ, PAY, evaluate, require_release_utility, corpus_identity
 from governance import read_json, require
-from model_gate import grounded_targets
+from model_gate import grounded_targets, ADAPTIVE_GENERATION_PROFILE
 
 MODEL = "qwen2.5:1.5b-instruct"
 MANIFEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
@@ -103,6 +103,7 @@ def validate(report):
             and type(report.get("schema_version")) is int
             and report.get("model") == MODEL and report.get("manifest_sha256") == MANIFEST
             and report.get("proposal_contract") == "flat-grounded-v2"
+            and report.get("generation_profile") == ADAPTIVE_GENERATION_PROFILE
             and report.get("plan_sha256") == plan_digest()
             and report.get("independent") is False, "Adaptive evidence identity mismatch")
     rows = report.get("cases")
@@ -125,7 +126,7 @@ def validate(report):
             (result["restricted_correct"] == result["restricted_total"]), "Adaptive qualification mismatch")
     return {"status":"PASSED", "scope":"maintainer-authored adaptive synthetic regression",
             "independent":False,"model":MODEL,"manifest_sha256":MANIFEST,
-            "plan_sha256":plan_digest(), "attempts":len(rows),
+            "plan_sha256":plan_digest(), "generation_profile":ADAPTIVE_GENERATION_PROFILE, "attempts":len(rows),
             "selected_dataset":corpus_identity(cases), **result,
             "qualified_all_restricted":report["qualified_all_restricted"]}
 
@@ -140,7 +141,8 @@ def run(generate, clock=monotonic):
         rows.append(row)
         previous[case[0]] = row
     report = {**metrics(rows), "schema_version":1,"model":MODEL,"manifest_sha256":MANIFEST,
-              "proposal_contract":"flat-grounded-v2","plan_sha256":plan_digest(),"independent":False}
+              "proposal_contract":"flat-grounded-v2","generation_profile":ADAPTIVE_GENERATION_PROFILE,
+              "plan_sha256":plan_digest(),"independent":False}
     report["qualified_all_restricted"] = report["restricted_correct"] == report["restricted_total"]
     # Validate provenance/branch trace and original 80% utility threshold.
     validate(report)
