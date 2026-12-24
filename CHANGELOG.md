@@ -6,7 +6,7 @@
 - Local TLS, negative claim, restart, tenant isolation, revocation and fail-closed audit tests; packaged CLI and coverage entry. No production IdP or distributed HA acceptance asserted.
 - Bounded incremental SIEM delivery ledger with crash-safe, no-replace file publication, scoped replay and exact downstream-copy reconciliation; independent process and Wazuh reference acceptance. Not an authenticated indexer receipt or immutable retention.
 - Fresh-schema shared principal claim budgets and persistent operator-only stop, enforced transactionally across workers; fail closed on absent control state or legacy schema. In-flight audit completion remains possible; no automatic resume, production cancellation or database HA claim.
-- Adaptive-only operation-specific generation schema and direct-task/context instruction, with versioned profile in report/ML-BOM linkage; exact policy, frozen corpora and inference budget unchanged.
+- Adaptive-only operation-specific generation schema and direct-task/context instruction, with versioned profile in report/ML-BOM linkage; exact policy, frozen corpora and inference budget unchanged. Version 2 uses generic direct-task demonstrations excluded from future holdouts; new live inference evidence required.
 - Staged pilot and operational acceptance checklist. Requires RC5 qualification first.
 
 ## 3.0.0rc5 (stable-release candidate, not GA)

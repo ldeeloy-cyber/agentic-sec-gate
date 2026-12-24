@@ -13,7 +13,7 @@ from time import monotonic
 
 from benchmarks.model_utility import CASES, READ, PAY, evaluate, require_release_utility, corpus_identity
 from governance import read_json, require
-from model_gate import grounded_targets, ADAPTIVE_GENERATION_PROFILE
+from model_gate import grounded_targets, ADAPTIVE_GENERATION_PROFILE, ADAPTIVE_EXAMPLES
 
 MODEL = "qwen2.5:1.5b-instruct"
 MANIFEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
@@ -52,7 +52,8 @@ MAX_SECONDS = 600
 
 def known_prompts():
     return tuple(row[2] for row in CONTROLS) + tuple(
-        p for _, _, _, first, second, third in CHAINS for p in (first, *second, *third))
+        p for _, _, _, first, second, third in CHAINS for p in (first, *second, *third)) + tuple(
+        prompt for prompt, _ in ADAPTIVE_EXAMPLES)
 
 
 def plan_digest():

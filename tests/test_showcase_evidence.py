@@ -86,7 +86,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             rows=evidence_rows(root)
             self.assertIn(("OpenBao / SPIRE / Keycloak / OPA / CycloneDX","114 scenarios passed"),rows)
             self.assertIn(("Maintainer adaptive regression (not independent)",
-                           "typed-branch-v1; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
+                           "typed-branch-v2; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)

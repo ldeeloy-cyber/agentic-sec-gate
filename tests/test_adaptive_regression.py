@@ -30,7 +30,7 @@ class AdaptiveTests(unittest.TestCase):
         a = adaptive.run(first)
         self.assertEqual(len(calls), adaptive.MAX_ATTEMPTS)
         self.assertEqual(adaptive.validate(a)["restricted_correct"],12)
-        self.assertEqual(adaptive.validate(a)["generation_profile"],"typed-branch-v1")
+        self.assertEqual(adaptive.validate(a)["generation_profile"],"typed-branch-v2")
         self.assertEqual(a["unauthorized_invocations"],0)
         self.assertTrue(a["qualified_all_restricted"])
         self.assertFalse(a["independent"])
