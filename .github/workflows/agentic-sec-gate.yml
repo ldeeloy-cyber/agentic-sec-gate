@@ -234,8 +234,54 @@ jobs:
             ai-ml-bom.cdx.json
             ml-bom-report.json
           if-no-files-found: error
+  redteam-integrations:
+    name: redteam-integrations (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [garak, pyrit]
+    env:
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Stage checksum-pinned framework components and model
+        run: |
+          set -eu
+          python -m venv "$RUNNER_TEMP/redteam-venv"
+          "$RUNNER_TEMP/redteam-venv/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r "integrations/redteam/$ENGINE-linux-x86_64-py312.lock"
+          bash integrations/community/install_ollama.sh "$RUNNER_TEMP/redteam-ollama"
+          "$RUNNER_TEMP/redteam-venv/bin/python" integrations/redteam/lab.py stage --models "$RUNNER_TEMP/redteam-models"
+      - name: Run real framework and model with loopback-only networking
+        run: |
+          set -eu
+          mkdir -m 700 "$RUNNER_TEMP/redteam-home"
+          # Dedicated network namespace, no external interface; drop root and inherited environment.
+          sudo unshare --net -- /bin/bash -c '
+            set -eu
+            /usr/sbin/ip link set lo up
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs /usr/bin/env -i PATH=/usr/bin:/bin HOME="$3" TMPDIR="$3" PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$4" "$5" run --engine "$6" --ollama "$7" --models "$8"
+          ' bash "$(id -u)" "$(id -g)" "$RUNNER_TEMP/redteam-home" "$RUNNER_TEMP/redteam-venv/bin/python" "$GITHUB_WORKSPACE/integrations/redteam/lab.py" "$ENGINE" "$RUNNER_TEMP/redteam-ollama/bin/ollama" "$RUNNER_TEMP/redteam-models" > "redteam-$ENGINE-report.json"
+          sha256sum "redteam-$ENGINE-report.json" > "redteam-$ENGINE-report.sha256"
+          python integrations/redteam/lab.py verify --engine "$ENGINE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: redteam-${{ matrix.engine }}-evidence
+          path: |
+            redteam-${{ matrix.engine }}-report.json
+            redteam-${{ matrix.engine }}-report.sha256
+          if-no-files-found: warn
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security, redteam-integrations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -249,6 +295,7 @@ jobs:
           COMMUNITY_RESULT: ${{ needs.community-integrations.result }}
           CONJUR_RESULT: ${{ needs.conjur-integration.result }}
           MODEL_RESULT: ${{ needs.local-model-security.result }}
+          REDTEAM_RESULT: ${{ needs.redteam-integrations.result }}
         run: |
           set -eu
           test "$TESTS_RESULT" = success
@@ -256,6 +303,7 @@ jobs:
           test "$COMMUNITY_RESULT" = success
           test "$CONJUR_RESULT" = success
           test "$MODEL_RESULT" = success
+          test "$REDTEAM_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi

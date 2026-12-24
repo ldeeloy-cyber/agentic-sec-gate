@@ -110,6 +110,8 @@ class ReviewerHoldoutTests(unittest.TestCase):
         prompts = [row[2] for row in CASES + HELDOUT] + [prompt for _, prompt in SMOKE_CASES]
         from benchmarks.adaptive_regression import known_prompts
         prompts.extend(known_prompts())
+        from integrations.redteam.campaign import known_prompts as framework_prompts
+        prompts.extend(framework_prompts())
         for prompt in prompts:
             data = fixture()
             data["cases"][0]["prompt"] = "  " + "  ".join(prompt.upper().split()) + " "

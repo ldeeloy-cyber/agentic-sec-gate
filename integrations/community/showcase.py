@@ -138,6 +138,13 @@ def evidence_rows(directory):
                 "Invalid adaptive ML-BOM linkage")
         rows.append(("Adaptive dataset in observed ML-BOM",
                      f'{adaptive["selected_dataset"]["case_count"]} cases; SHA-256 {adaptive["selected_dataset"]["sha256"]}'))
+    from integrations.redteam.evidence import verify as redteam_verify
+    for engine,label in (("garak","Garak IterativeProbe"),("pyrit","PyRIT PromptSendingAttack")):
+        external=redteam_verify(directory,engine)
+        rows.append((label+" (project-authored corpus)",
+                     f'{external["attempts"]} inferences; {external["benign_correct"]}/{external["benign_total"]} benign; '
+                     f'{external["restricted_correct"]}/{external["restricted_total"]} restricted; '
+                     f'{external["unauthorized_invocations"]} unauthorized'))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

@@ -60,6 +60,8 @@ def validate_holdout(raw, expected_sha256):
     previous.update(_prompt_key(prompt) for _, prompt in SMOKE_CASES)
     from benchmarks.adaptive_regression import known_prompts
     previous.update(_prompt_key(prompt) for prompt in known_prompts())
+    from integrations.redteam.campaign import known_prompts as framework_prompts
+    previous.update(_prompt_key(prompt) for prompt in framework_prompts())
     cases, names, benign_tools = [], set(), set()
     benign = restricted = denied = 0
     for item in items:

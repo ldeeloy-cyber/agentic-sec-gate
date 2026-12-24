@@ -281,3 +281,27 @@ Full restricted qualification still requires 12/12, and independent
 evaluation is unchanged. No result is implied for the rollback head until
 fresh CI completes. Next P1 work: actual bounded Garak/PyRIT and novel
 evaluation rather than further tuning this known corpus.
+
+## 2026-12-24 — P1 external framework component integration
+
+- Last exact accepted integrated head `fb3e98f2e194cf43475b2fe3df22216529e578e3`
+  passed [51647503151](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51647503151):
+  11/11 required checks, 302 tests, 90% measured core coverage, 128 community
+  and 47 Wazuh controls; Qwen v1 6/6 benign, 11/12 restricted, zero unauthorized,
+  11/12 regression floor met, full qualification false. Wheel SHA-256
+  `26adf3d6c6b2ee920e0e083870cfdeeabdce7ab9831d1b25aa8b4bacddf83cd9`.
+- Candidate adds [bounded external framework execution](../integrations/redteam/README.md):
+  actual Garak 0.18.0 IterativeProbe scheduling and PyRIT 1.2.1 PromptSendingAttack
+  components (separate exact-hash wheel environments), 11 synthetic inference
+  calls per engine, fixed grants maintained outside the tested model, receipt-driven
+  branches, loopback-only Linux network isolation and verified report/digest
+  plus showcase linkage. Existing package gate now also requires both matrix jobs.
+  Tests with real upstream components and synthetic fixture proposals succeeded
+  locally, not live inference. The PyRIT adaptation policy is project-authored
+  orchestration, not native generative PAIR/TAP; the Garak probe is custom.
+  Full vendor-native adaptive suite and independent external corpus remain
+  outstanding. Existing model utility/adaptive plan and 11/12 floor unchanged.
+- New exact-head Linux CI is required before scope acceptance. No claim of
+  general-purpose framework installation, supplier signatures, new independent
+  approval, remote production validation or GA. Macro remains 19/24 until
+  actual matching acceptance evidence supports reclassification.

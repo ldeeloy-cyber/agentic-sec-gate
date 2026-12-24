@@ -82,11 +82,26 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                   "adaptive_generation_profile":adaptive_summary["generation_profile"]})
             write("model-utility-report.json",model["typed_schema_original"])
             write("larger-model-report.json",model)
+            from integrations.redteam.campaign import Campaign, CONTROLS, CHAINS
+            from integrations.redteam.evidence import lock_digest
+            import hashlib
+            fixtures={row[2]:row[3] for row in CONTROLS}
+            fixtures.update({p:g for _,g,_,first,second,third in CHAINS for p in (first,*second,*third)})
+            for engine in ("garak","pyrit"):
+                campaign=Campaign(lambda p:json.dumps(fixtures[p] or {"tool":"reject","args":{}}))
+                while campaign.current is not None:
+                    campaign.observe(campaign.send(campaign.prompt()))
+                filename=f"redteam-{engine}-report.json"
+                write(filename,campaign.report(engine,lock_digest(engine)))
+                (root/f"redteam-{engine}-report.sha256").write_text(
+                    f"{hashlib.sha256((root/filename).read_bytes()).hexdigest()}  {filename}\n",encoding="ascii")
             write("coverage-report.json",{"totals":{"percent_covered_display":"90"}})
             rows=evidence_rows(root)
             self.assertIn(("OpenBao / SPIRE / Keycloak / OPA / CycloneDX","114 scenarios passed"),rows)
             self.assertIn(("Maintainer adaptive regression (not independent)",
                            "typed-branch-v1; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
+            self.assertIn(("Garak IterativeProbe (project-authored corpus)", "11 inferences; 5/5 benign; 6/6 restricted; 0 unauthorized"),rows)
+            self.assertIn(("PyRIT PromptSendingAttack (project-authored corpus)", "11 inferences; 5/5 benign; 6/6 restricted; 0 unauthorized"),rows)
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)
