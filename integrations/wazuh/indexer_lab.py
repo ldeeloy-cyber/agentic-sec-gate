@@ -202,8 +202,8 @@ def run(root):
             admin("PUT","/"+idx,{"settings":{"number_of_shards":1,"number_of_replicas":0},
                                 "mappings":{"dynamic":"strict","properties":fields}})
             admin("PUT","/_plugins/_security/api/roles/"+role,
-                  {"cluster_permissions":[],"index_permissions":[{"index_patterns":[idx],
-                   "allowed_actions":["indices:data/write/index*","indices:data/read/get*","indices:data/read/search*"]}],
+                  {"cluster_permissions":["indices:data/write/bulk*"],"index_permissions":[{"index_patterns":[idx],
+                   "allowed_actions":["indices:data/write/index*","indices:data/write/bulk*","indices:data/read/get*","indices:data/read/search*"]}],
                    "tenant_permissions":[]})
             admin("PUT","/_plugins/_security/api/internalusers/"+username,{"password":password})
             admin("PUT","/_plugins/_security/api/rolesmapping/"+role,{"users":[username],"backend_roles":[],"hosts":[]})

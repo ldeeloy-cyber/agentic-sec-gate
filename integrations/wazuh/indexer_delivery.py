@@ -78,9 +78,14 @@ class Indexer:
         except HTTPError as exc:
             response = exc
         with response as result:
-            require(result.code in expected_codes, f"Indexer {method} response rejected: {result.code}")
             payload = result.read(MAX_REPLY + 1)
             require(len(payload) <= MAX_REPLY and monotonic() < deadline, "Indexer response budget")
+            if result.code not in expected_codes:
+                # Extract only transport permission action names; do not log
+                # remote reason strings, usernames, document IDs or bodies.
+                actions = sorted(set(re.findall(r"(?:indices|cluster):[A-Za-z0-9:/_.*\[\]-]{1,100}",
+                                               payload.decode("utf-8",errors="replace"))))[:8]
+                raise IntakeError(f"Indexer {method} response rejected: {result.code}; actions={','.join(actions)}")
             data = decode(payload)
             require(type(data) is dict, "Indexer response format")
             return result.code, data
