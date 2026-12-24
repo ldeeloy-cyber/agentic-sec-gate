@@ -155,6 +155,18 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
                      f'{evidence["framework_unique_datasets"]} unique external framework paths; '
                      f'SHA-256 {evidence["bom_sha256"]}'))
         rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
+        indexer=read_json(directory/"indexer-report.json")
+        from integrations.wazuh.indexer_lab import IMAGE
+        require(indexer.get("image")==IMAGE and scenario_count(indexer,"indexer-report.json")==15,
+                "Invalid real indexer evidence")
+        required={"create_exact_real_indexer","duplicate_create_readback","pending_exact_readback",
+                  "restart_incremental","no_duplicate_cursor","beta_separate_index",
+                  "indexer_role_denies_cross_tenant","indexer_role_denies_cross_tenant_write",
+                  "indexer_role_denies_delete","scoped_search_alpha","scoped_search_beta",
+                  "wrong_ca_rejected","wrong_credential_rejected","auth_failure_pending","authenticated_recovery"}
+        require(set(indexer["checks"])==required,"Missing indexer scenario")
+        rows.append(("Wazuh Indexer custom tenant indexes","15 authenticated synthetic scenarios passed"))
+
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))

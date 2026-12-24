@@ -323,3 +323,26 @@ evaluation rather than further tuning this known corpus.
   Exact-head CI required. Supplier authority/training lineage remain unknown,
   independent private corpus and broader adaptive suite remain outstanding.
   No rule change, reviewer request, merge or GA. Macro 19/24 unchanged.
+
+## 2026-12-24 — P2.2 authenticated indexer candidate
+
+- Exact preceding head `eed920600adc473aabf072a83158b9d791b71ab2`
+  passed 13/13 applicable jobs (11 required plus both framework prerequisites)
+  in [51664238375](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375).
+  311 tests, 90% measured core coverage; security gate found zero findings and
+  independently reconstructed the consolidated evidence. CycloneDX 1.6
+  consolidated BOM contains 3 models, 16 files, 5 unique datasets and 2
+  evaluator applications; one shared framework path. BOM SHA-256
+  `1d9f9f0435abe2b3242d229a6a8cc3044a3d6a075dbb50d1759b794a39ad86c4`.
+  [Evidence artifact](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375/artifacts/17800910120).
+  Training lineage/publisher signatures not verified.
+- Next candidate implements target-bound durable index delivery and
+  create-only/verified read-back, per-tenant custom index names, validated TLS,
+  credential-file authorization and exact event receipt hashes. The independent
+  remote cursor cannot be advanced by the existing local-copy reconciliation.
+  Four new targeted unit tests, together with seven previous delivery tests,
+  passed locally; real checksum-pinned Wazuh Indexer 4.14.11 acceptance and
+  exact-head CI are required. A dedicated job is a package prerequisite and
+  its 15 exact checks must be verified in the showcase. This is custom
+  projection indexing, not production alert routing, independent pilot or
+  immutable retention. Macro 19/24 unchanged; no rule change or reviewer request.

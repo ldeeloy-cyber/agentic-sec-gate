@@ -129,3 +129,62 @@ processing, an encrypted spool, WORM retention or production authorization.
 A real pilot must supply independent authenticated per-event index receipts,
 transport encryption, access control, capacity/retention policy, backup and
 restore, and immutable external retention before remote SIEM acceptance.
+
+## P2.2 authenticated Wazuh Indexer delivery candidate
+
+A separate source-tree operator adapter, `integrations.wazuh.indexer_delivery`,
+uses a configured HTTPS origin with an explicit port, a private credential
+file and a trusted CA. It refuses redirects and proxies and verifies TLS
+hostname and CA. Index names are deterministic per tenant
+(`agentic-events-` plus SHA-256 of the tenant label); an independent indexer
+administrator must pre-create them and bind a distinct least-privilege service
+account to the exact index. Never use shared admin credentials for delivery.
+
+The target-bound SQLite ledger is separate from the offline-copy ledger:
+a local COPY_VERIFIED acknowledgment cannot advance the index cursor. The
+pending batch and projection digests are persisted before network I/O; retry
+reuses the same event IDs and ordered batch, even if the requested limit
+changes. The destination identity includes configured origin, CA digest and
+tenant index; a changed identity starts a distinct cursor, which may replay
+already indexed events safely. `PUT /{index}/_create/{id}` is create-only;
+a 409 is accepted only for a version conflict and only if authenticated GET
+returns exact index, ID, version 1 and canonical projected body. Each
+verified document contributes an observed receipt hash; the cursor advances
+only after every event is read back exactly. Wrong credentials, wrong scope,
+different content, failed shards, partial failure and unreadable receipts
+fail closed. There is no update or delete in the adapter. The local receipt
+hash is not an indexer signature, WORM record or proof of future durability.
+
+Example with a private credential file (mode 0600 under operator-owned 0700
+directory) containing only username and password, provisioned by the site's
+secret-management process rather than shell history:
+
+```sh
+python -m integrations.wazuh.indexer_delivery --state receiver-state \
+  --endpoint https://indexer.example.invalid:9200 --tenant alpha \
+  --exporter workload --ca /private/indexer-ca.pem \
+  --credential-file /private/alpha-credential.json --limit 50
+```
+
+The separate Linux candidate job pulls the published Wazuh Indexer 4.14.11
+linux/amd64 manifest digest
+`sha256:01f74fed56fd167207da51ec54ae32d1b329e55730fd8310e91fc21ae87aa396`
+([Docker Hub manifest](https://hub.docker.com/layers/wazuh/wazuh-indexer/4.14.11/images/sha256-01f74fed56fd167207da51ec54ae32d1b329e55730fd8310e91fc21ae87aa396)).
+It configures ephemeral TLS and two scoped accounts, loopback-published HTTPS,
+strict pre-created custom indexes, create/duplicate/read-back, separate
+tenant search, cross-index read/write and deletion denial, invalid CA and
+credentials, restart and pending recovery. It is a **candidate acceptance
+test** until exact-head CI passes. Package requires its success and the
+showcase verifies the exact evidence set. Local unit tests cover the ledger
+and response contract with synthetic results; no live indexer was executed
+in the local sandbox.
+
+The adapter sends raw normalized projections to custom indexes, not the
+Wazuh manager's correlated alert stream. Production separate-host operation,
+encrypted spool/backup, indexer role administration and credential rotation,
+alerts correlation and routing across hosts, retention/immutability and
+multi-node HA remain open. A role allowing indexing can permit document
+updates outside this adapter; create-only client behavior is not a server
+immutability policy. Official context:
+[OpenSearch create-only API](https://docs.opensearch.org/latest/api-reference/document-apis/index-document/)
+and [Wazuh Indexer security](https://documentation.wazuh.com/current/user-manual/wazuh-indexer/security.html).

@@ -1,0 +1,253 @@
+"""Real checksum-pinned Wazuh Indexer, isolated synthetic tenant delivery lab.
+
+The manager's localfile correlation and custom indexer projection are separate.
+No production endpoint, credentials, manager alert index, or retention claims.
+"""
+import contextlib
+import json
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import sys
+import tempfile
+from time import monotonic, sleep
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+
+from integrations.wazuh.indexer_delivery import IndexDelivery, Indexer, index_name
+from integrations.wazuh.remote_ingest import Store, IntakeError, canonical, decode, NoRedirect
+
+# Docker Hub published linux/amd64 manifest for Wazuh Indexer 4.14.11.
+IMAGE = "wazuh/wazuh-indexer@sha256:01f74fed56fd167207da51ec54ae32d1b329e55730fd8310e91fc21ae87aa396"
+CONFDIR = "/usr/share/wazuh-indexer/config"
+
+
+def need(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def command(args, timeout=30):
+    result=subprocess.run(args,capture_output=True,timeout=timeout)
+    need(result.returncode==0,"Indexer lab command failed: "+args[0]+"/"+args[1])
+    return result.stdout
+
+
+def certificates(root):
+    ca_key,ca=root/"ca-key.pem",root/"ca.pem"
+    command(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+             "-subj","/CN=agentic-indexer-ca","-addext","basicConstraints=critical,CA:TRUE",
+             "-addext","keyUsage=critical,keyCertSign,cRLSign","-keyout",str(ca_key),"-out",str(ca)])
+    for name,usage in (("node","serverAuth,clientAuth"),("admin","clientAuth")):
+        key,cert,csr,ext=(root/(name+s) for s in ("-key.pem",".pem",".csr",".ext"))
+        command(["openssl","genpkey","-algorithm","RSA","-pkeyopt","rsa_keygen_bits:2048","-out",str(key)])
+        command(["openssl","req","-new","-key",str(key),"-subj","/CN=agentic-"+name,"-out",str(csr)])
+        ext.write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                       +"extendedKeyUsage="+usage+"\nsubjectAltName=IP:127.0.0.1,DNS:localhost,DNS:agentic-indexer\n")
+        command(["openssl","x509","-req","-in",str(csr),"-CA",str(ca),"-CAkey",str(ca_key),
+                 "-CAcreateserial","-days","1","-extfile",str(ext),"-out",str(cert)])
+    # The private parent is 0700; individual read-only mounts must be readable
+    # by the image's non-root UID. Never export these ephemeral credentials.
+    for file in (ca,root/"node.pem",root/"node-key.pem"):
+        file.chmod(0o644)
+    for file in (ca_key,root/"admin-key.pem"):
+        file.chmod(0o600)
+    return ca
+
+
+def configuration(root):
+    path=root/"opensearch.yml"
+    path.write_text("""network.host: 0.0.0.0
+node.name: agentic-indexer
+cluster.name: agentic-reference-lab
+path.data: /var/lib/wazuh-indexer
+path.logs: /var/log/wazuh-indexer
+discovery.type: single-node
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.clientauth_mode: OPTIONAL
+plugins.security.ssl.http.pemcert_filepath: certs/node.pem
+plugins.security.ssl.http.pemkey_filepath: certs/node-key.pem
+plugins.security.ssl.http.pemtrustedcas_filepath: certs/ca.pem
+plugins.security.ssl.transport.pemcert_filepath: certs/node.pem
+plugins.security.ssl.transport.pemkey_filepath: certs/node-key.pem
+plugins.security.ssl.transport.pemtrustedcas_filepath: certs/ca.pem
+plugins.security.ssl.transport.enforce_hostname_verification: true
+plugins.security.authcz.admin_dn: ["CN=agentic-admin"]
+plugins.security.nodes_dn: ["CN=agentic-node"]
+plugins.security.restapi.roles_enabled: ["all_access", "security_rest_api_access"]
+plugins.security.allow_default_init_securityindex: true
+""")
+    path.chmod(0o644)
+    # No default known-password accounts. The lab bootstraps with the private
+    # administrative TLS certificate then creates only disposable scoped users.
+    users=root/"internal_users.yml"
+    users.write_text('_meta:\n  type: "internalusers"\n  config_version: 2\n')
+    users.chmod(0o644)
+    return path,users
+
+
+@contextlib.contextmanager
+def running(root):
+    ca=certificates(root)
+    config,users=configuration(root)
+    name="agentic-indexer-"+secrets.token_hex(6)
+    command(["docker","pull","--platform","linux/amd64",IMAGE],timeout=420)
+    settings=["docker","run","-d","--name",name,"--hostname","agentic-indexer",
+              "--publish","127.0.0.1::9200","--memory","4g","--cpus","2",
+              "--ulimit","memlock=-1:-1","--ulimit","nofile=65536:65536",
+              "-e","OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"]
+    for source,target in ((config,"opensearch.yml"),(users,"opensearch-security/internal_users.yml"),
+                          (ca,"certs/ca.pem"),(root/"node.pem","certs/node.pem"),
+                          (root/"node-key.pem","certs/node-key.pem")):
+        settings.extend(["-v",str(source)+":"+CONFDIR+"/"+target+":ro"])
+    try:
+        command(settings+[IMAGE],timeout=30)
+        binding=command(["docker","port",name,"9200/tcp"]).decode().strip()
+        need(binding.startswith("127.0.0.1:") and binding.count(":")==1,"Unexpected indexer binding")
+        endpoint="https://"+binding
+        ctx=ssl.create_default_context(cafile=str(ca))
+        ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(str(root/"admin.pem"),str(root/"admin-key.pem"))
+        opener=build_opener(ProxyHandler({}),NoRedirect(),HTTPSHandler(context=ctx))
+        def admin(method,path,body=None,expected=(200,201)):
+            req=Request(endpoint+path,data=canonical(body) if body is not None else None,
+                        method=method,headers={"Content-Type":"application/json"})
+            try:
+                result=opener.open(req,timeout=8)
+            except HTTPError as exc:
+                result=exc
+            with result:
+                raw=result.read(262145)
+                need(result.code in expected and len(raw)<=262144,
+                     "Indexer administrative response: "+str(result.code))
+                return decode(raw)
+        deadline=monotonic()+180
+        while monotonic()<deadline:
+            try:
+                health=admin("GET","/_cluster/health")
+                if health.get("status") in ("yellow","green"):
+                    break
+            except (RuntimeError,URLError,OSError,IntakeError):
+                pass
+            sleep(3)
+        else:
+            # Diagnostic output is limited to the last fixed-size lines; no
+            # credential values or request payloads are printed by the lab.
+            raise RuntimeError("Pinned Wazuh Indexer readiness timed out")
+        yield endpoint,ca,admin
+    finally:
+        subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
+
+
+def run(root):
+    checks=[]
+    def check(name,result):
+        need(result,name)
+        checks.append(name)
+    def rejected(fn):
+        try:
+            fn()
+        except (IntakeError,URLError,OSError):
+            return True
+        return False
+    state=root/"state";state.mkdir(mode=0o700)
+    store=Store(state)
+    for tenant in ("alpha","beta"):
+        rows=[{"service":"agentic-sec-gate","event":"RESULT","id":f"{i:032x}",
+               "principal":"svc:synthetic","operation":"invoke","outcome":"DENY",
+               "time_unix_nano":"1797868800000000000"} for i in (1,2,3)]
+        store.accept(tenant,"workload",canonical({"schema_version":1,"events":rows}))
+    with running(root) as (endpoint,ca,admin):
+        clients={}
+        for tenant in ("alpha","beta"):
+            idx=index_name(tenant)
+            role="agentic_"+tenant
+            username="delivery_"+tenant
+            password=secrets.token_urlsafe(32)+"aA1!"
+            fields={key:{"type":"keyword"} for key in store.export(tenant)[0]}
+            admin("PUT","/"+idx,{"settings":{"number_of_shards":1,"number_of_replicas":0},
+                                "mappings":{"dynamic":"strict","properties":fields}})
+            admin("PUT","/_plugins/_security/api/roles/"+role,
+                  {"cluster_permissions":[],"index_permissions":[{"index_patterns":[idx],
+                   "allowed_actions":["indices:data/write/index","indices:data/read/get","indices:data/read/search*"]}],
+                   "tenant_permissions":[]})
+            admin("PUT","/_plugins/_security/api/internalusers/"+username,{"password":password})
+            admin("PUT","/_plugins/_security/api/rolesmapping/"+role,{"users":[username],"backend_roles":[],"hosts":[]})
+            path=root/(tenant+"-credential.json")
+            with path.open("xb") as f:
+                f.write(canonical({"username":username,"password":password}))
+            path.chmod(0o600)
+            clients[tenant]=Indexer(endpoint,tenant,ca,path)
+        alpha,beta=clients["alpha"],clients["beta"]
+        row=store.export("alpha")[0]
+        # Pre-existing matching create simulates a lost ACK after remote commit.
+        first=alpha.deliver(row,monotonic()+20)
+        check("create_exact_real_indexer",first["id"]==row["id"])
+        check("duplicate_create_readback",alpha.deliver(row,monotonic()+20)==first)
+        d=IndexDelivery(state)
+        a=d.deliver(alpha,"workload",2)
+        check("pending_exact_readback",a["status"]=="INDEX_READBACK_VERIFIED" and a["event_count"]==2)
+        check("restart_incremental",IndexDelivery(state).deliver(alpha,"workload")["event_count"]==1)
+        check("no_duplicate_cursor",d.deliver(alpha,"workload")["status"]=="UP_TO_DATE")
+        check("beta_separate_index",d.deliver(beta,"workload")["event_count"]==3)
+        # Cross-tenant index is denied by the indexer's own role, not only by the adapter.
+        foreign=store.export("beta")[0]
+        check("indexer_role_denies_cross_tenant",alpha.request(
+              "GET","/"+beta.index+"/_doc/"+foreign["id"],None,monotonic()+20,(403,))[0]==403)
+        check("indexer_role_denies_cross_tenant_write",alpha.request(
+              "PUT","/"+beta.index+"/_create/"+foreign["id"],canonical(foreign),monotonic()+20,(403,))[0]==403)
+        check("indexer_role_denies_delete",alpha.request(
+              "DELETE","/"+alpha.index+"/_doc/"+row["id"],None,monotonic()+20,(403,))[0]==403)
+        admin("POST","/"+alpha.index+","+beta.index+"/_refresh")
+        for c in (alpha,beta):
+            _,result=c.request("GET","/"+c.index+"/_search?size=10",None,monotonic()+20,(200,))
+            hits=result["hits"]["hits"]
+            check("scoped_search_"+c.tenant,len(hits)==3 and all(
+                  x["_source"]["tenant"]==c.tenant and x["_index"]==c.index for x in hits))
+        # No trust bypass or credentials in URLs. Use the CA as a wrong client
+        # trust anchor by generating a second independent CA from the same helper.
+        wrong=root/"wrong";wrong.mkdir(mode=0o700)
+        wrong_ca=certificates(wrong)
+        forged=Indexer(endpoint,"alpha",wrong_ca,root/"alpha-credential.json")
+        try:
+            forged.deliver(row,monotonic()+20)
+        except URLError as exc:
+            check("wrong_ca_rejected",isinstance(exc.reason,ssl.SSLCertVerificationError))
+        else:
+            raise RuntimeError("Unexpected wrong CA acceptance")
+        wrong_credential=root/"invalid-credential.json"
+        wrong_credential.write_bytes(canonical({"username":"delivery_alpha","password":secrets.token_urlsafe(32)}))
+        wrong_credential.chmod(0o600)
+        unauth=Indexer(endpoint,"alpha",ca,wrong_credential)
+        request=Request(endpoint+"/"+alpha.index+"/_doc/"+row["id"],headers=unauth._headers)
+        try:
+            with unauth._opener.open(request,timeout=8):
+                raise RuntimeError("Unexpected bad credential acceptance")
+        except HTTPError as exc:
+            with exc:
+                check("wrong_credential_rejected",exc.code==401)
+        # A bad credential cannot advance a fresh durable batch. The exact same
+        # trust target with a valid credential resumes the original pending batch.
+        extra={"service":"agentic-sec-gate","event":"RESULT","id":f"{4:032x}",
+               "principal":"svc:synthetic","operation":"invoke","outcome":"DENY",
+               "time_unix_nano":"1797868800000000000"}
+        store.accept("alpha","workload",canonical({"schema_version":1,"events":[extra]}))
+        check("auth_failure_pending",rejected(lambda:d.deliver(unauth,"workload")))
+        check("authenticated_recovery",IndexDelivery(state).deliver(alpha,"workload")["event_count"]==1)
+    return {"status":"PASSED","scope":"real isolated Wazuh Indexer custom projection indexes; not production or immutable retention",
+            "image":IMAGE,"checks":checks,"total":len(checks)}
+
+
+if __name__=="__main__":
+    try:
+        with tempfile.TemporaryDirectory(prefix="agentic-indexer-") as work:
+            print(json.dumps(run(Path(work)),indent=2))
+    except Exception as exc:
+        # Error labels from this reference are fixed; HTTP bodies and credentials
+        # must not be logged. Emit only exception category.
+        print("Indexer lab failed: "+(str(exc) if isinstance(exc,RuntimeError) else type(exc).__name__),file=sys.stderr)
+        raise SystemExit(1)

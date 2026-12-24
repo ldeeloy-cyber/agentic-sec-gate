@@ -32,6 +32,19 @@ exact run identity and both evaluator dependencies in a separate CycloneDX
 BOM, gated by package and showcase. Fresh exact-head CI is required.
 Publisher signatures and training lineage remain unverified.
 
+Exact head `eed920600adc473aabf072a83158b9d791b71ab2` passed
+[run 51664238375](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375):
+13/13 applicable jobs, 311 tests, 90% measured coverage and zero scanner
+findings. Consolidated BOM: 3 models, 16 files, 5 datasets, 2 evaluator
+applications and one shared selected framework path. See the
+[evidence artifact](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375/artifacts/17800910120).
+
+The next [SIEM candidate](docs/SIEM_REMOTE_REFERENCE.md) adds a separate,
+target-bound authenticated indexer cursor, create-only delivery and exact
+read-back, TLS CA/hostname validation and per-tenant custom index isolation.
+The real pinned Wazuh Indexer acceptance job requires fresh CI. External
+hosts, retention, immutable audit, manager alert routing and HA remain open.
+
 ## Architecture
 
 ```mermaid

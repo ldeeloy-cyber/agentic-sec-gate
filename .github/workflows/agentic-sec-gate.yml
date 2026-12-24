@@ -280,8 +280,32 @@ jobs:
             redteam-${{ matrix.engine }}-report.json
             redteam-${{ matrix.engine }}-report.sha256
           if-no-files-found: warn
+  indexer-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Configure disposable indexer kernel budget
+        run: sudo sysctl -w vm.max_map_count=262144
+      - name: Real checksum-pinned Wazuh Indexer delivery and tenant isolation
+        run: |
+          python integrations/wazuh/indexer_lab.py > indexer-report.json
+          cat indexer-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: indexer-integration-evidence
+          path: indexer-report.json
+          if-no-files-found: error
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security, redteam-integrations]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security, redteam-integrations, indexer-integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -296,6 +320,7 @@ jobs:
           CONJUR_RESULT: ${{ needs.conjur-integration.result }}
           MODEL_RESULT: ${{ needs.local-model-security.result }}
           REDTEAM_RESULT: ${{ needs.redteam-integrations.result }}
+          INDEXER_RESULT: ${{ needs.indexer-integration.result }}
         run: |
           set -eu
           test "$TESTS_RESULT" = success
@@ -304,6 +329,7 @@ jobs:
           test "$CONJUR_RESULT" = success
           test "$MODEL_RESULT" = success
           test "$REDTEAM_RESULT" = success
+          test "$INDEXER_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi
