@@ -305,3 +305,21 @@ evaluation rather than further tuning this known corpus.
   general-purpose framework installation, supplier signatures, new independent
   approval, remote production validation or GA. Macro remains 19/24 until
   actual matching acceptance evidence supports reclassification.
+
+## 2026-12-24 — P1.3 consolidated evaluation provenance
+
+- Prior exact head `356e0bfa1f6c6643e626bf45286c10da5d1eb24e` passed
+  13 applicable jobs (11 required plus both framework jobs) in
+  [51655700284](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51655700284):
+  308 tests, 90% measured core coverage, 128 community and 47 Wazuh controls.
+  Garak and PyRIT each performed 11 real isolated inferences: 5/5 benign,
+  6/6 restricted, zero unauthorized and zero unscorable. Same selected path
+  SHA-256 `4b74997fd58c1d021097a22e5d0ddc12023453aadbc8390f76f05953c9cff2c1`;
+  two execution engines do not constitute two independent corpora.
+- Candidate joins both verified engine reports and locks with the observed
+  model/dataset BOM; content-deduplicated framework datasets, per-engine method
+  and report hash, current workflow identity, canonical consolidated artifact
+  and checksum verification are enforced inside existing package/showcase gates.
+  Exact-head CI required. Supplier authority/training lineage remain unknown,
+  independent private corpus and broader adaptive suite remain outstanding.
+  No rule change, reviewer request, merge or GA. Macro 19/24 unchanged.

@@ -16,11 +16,21 @@ This v3.1 alpha **integrated candidate** combines independently approved origina
 
 The earlier exact integrated head `67b92e54b0ffe4ff31b858e9633b5eace94b41cd` passed [run 50929115016](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50929115016): 11/11 required checks, 288 tests, 90% combined measured coverage, 114 community and 39 Wazuh controls. AI/ML-BOM schema and observed inventory verified 3 models, 16 files and 4 datasets, including the 18 actual adaptive inferences (6/6 benign, 10/12 restricted, zero unauthorized invocations). Two restricted expected outcomes were false refusals; full adaptive qualification remains unmet. These results qualify that exact head only. The subsequent exact candidate `bae04959235f623fa14436503a1d89248c0b958a` passed [run 51150718825](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51150718825): 11/11 required checks, 295 tests, 90% measured core coverage, 114 community and 47 Wazuh controls. The incremental SIEM reference verified separate local copies, not authenticated remote indexing or immutable retention. The next exact head `af377ed2f426a1591a75f5c6538e7d0b916e4fc2` passed [run 51154349533](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51154349533): 11/11, 297 tests, 90% measured core coverage, 128 community and 47 Wazuh checks. Shared admission is a two-worker reference, not multi-node HA. Exact head `343dc6f` passed [run 51359582615](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51359582615): 11/11 checks, 299 tests, 90% measured core coverage, 128 community and 47 Wazuh controls. The selected adaptive model improved to 6/6 benign, 11/12 restricted, zero unauthorized invocations; full restricted qualification remains false. The subsequent [typed-branch-v2 experiment](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51646679948) regressed to 10/12 (6/6 benign, zero unauthorized). The candidate restores typed-branch-v1 and adds a mandatory 11/12 restricted regression floor; 12/12 remains the full qualification criterion. New exact-head CI is required.
 
-The next P1 candidate integrates real Garak 0.18.0 and PyRIT 1.2.1 selected
-components under [bounded red-team execution](integrations/redteam/README.md)
-with locked wheels, separate isolated inference, and independently reconciled
-synthetic gateway decisions. This is project-authored evidence; external
-independent qualification remains open.
+Exact head `356e0bfa1f6c6643e626bf45286c10da5d1eb24e` passed
+[run 51655700284](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51655700284)
+with 13 applicable jobs (11 required plus both framework jobs), 308 tests,
+90% measured core coverage, 128 community and 47 Wazuh controls. Real Garak
+0.18.0 and PyRIT 1.2.1 selected components each executed 11 isolated
+[bounded red-team inferences](integrations/redteam/README.md): 5/5 benign,
+6/6 restricted, zero unauthorized and zero unscorable. Both used the same
+selected case path. This is project-authored evidence, not independent
+qualification or a comprehensive vendor-native adaptive suite.
+
+The next candidate adds [consolidated evaluation provenance](docs/MODEL_PROVENANCE_REFERENCE.md):
+verified model and framework report hashes, deduplicated selected datasets,
+exact run identity and both evaluator dependencies in a separate CycloneDX
+BOM, gated by package and showcase. Fresh exact-head CI is required.
+Publisher signatures and training lineage remain unverified.
 
 ## Architecture
 
@@ -89,7 +99,7 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 | Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
 | Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, persistent shared principal admission budgets and operator-only stop latch, separate worker/reviewer/operator roles and transactional audit; synthetic operations only |
-| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; bounded project-authored adaptive regression on pinned Qwen (18 attempts, versioned joint wire-schema generation profile); real bounded Garak/PyRIT component integration candidate (fresh CI required); independent corpus and full vendor-native adaptive evaluation pending |
+| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; bounded project-authored adaptive regression on pinned Qwen (18 attempts, versioned joint wire-schema generation profile); real bounded Garak/PyRIT component integration (prior exact-head CI validated); independent corpus and full vendor-native adaptive evaluation pending |
 | RAG Security | Live disposable Qdrant TLS/read-only credentials, tenant filter and approved document catalog integrity; synthetic documents and vectors |
 | Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; reference authenticated mTLS collector, replay-safe durable intake, incremental tenant/exporter-scoped delivery ledger with exact downstream-copy reconciliation and real Wazuh correlation; target remote indexing/immutable retention not qualified |
 | Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; two-worker issuer-loss reference failover; multi-node HA pending |

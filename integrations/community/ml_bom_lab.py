@@ -20,7 +20,7 @@ PINNED_MODELS=(
 )
 
 
-def build_observed_bom(reports, adaptive_summary):
+def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets=()):
     require(type(reports) is list and len(reports)==len(PINNED_MODELS),"Missing model evidence")
     inventories=[]
     for report,(model,manifest,cases) in zip(reports,PINNED_MODELS):
@@ -45,11 +45,14 @@ def build_observed_bom(reports, adaptive_summary):
     require(verified["restricted_regression_floor_met"] is True, "Adaptive restricted regression below floor")
     selected=verified["selected_dataset"]
     require(selected["case_count"]==verified["attempts"],"Adaptive evaluation count mismatch")
-    inventories[-1]["additional_evaluation_datasets"]=[larger["heldout_inventory"],selected]
+    inventories[-1]["additional_evaluation_datasets"]=[larger["heldout_inventory"],selected,*verified_framework_datasets]
     bom=build_bom(inventories)
     counts={kind:sum(x["type"]==kind for x in bom["components"])
             for kind in ("machine-learning-model","file","data")}
-    require(counts["machine-learning-model"]==3 and counts["data"]==4,"Missing model or dataset")
+    expected_datasets={corpus_identity(cases)["sha256"] for _,_,cases in PINNED_MODELS}
+    expected_datasets.update(ds["sha256"] for ds in inventories[-1]["additional_evaluation_datasets"])
+    require(counts["machine-learning-model"]==3 and counts["data"]==len(expected_datasets)
+            and 4<=counts["data"]<=6,"Missing model or dataset")
     return bom,counts,verified
 
 

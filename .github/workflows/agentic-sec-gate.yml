@@ -314,6 +314,28 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r requirements-build.txt -r requirements.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: local-model-security-evidence
+          path: evaluation-input
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: redteam-*-evidence
+          merge-multiple: true
+          path: evaluation-input
+      - name: Consolidate exact-run AI/ML-BOM evaluation provenance
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/cdx-provenance" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
+          echo "bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  $RUNNER_TEMP/cdx-provenance" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/cdx-provenance"
+          python integrations/community/evaluation_provenance.py --evidence evaluation-input --source "$SOURCE_SHA" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --cdx "$RUNNER_TEMP/cdx-provenance" --output evaluation-provenance
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evaluation-provenance-evidence
+          path: evaluation-provenance/
+          if-no-files-found: error
       - name: Measure branch coverage
         run: |
           python -m coverage run --branch --source=scanner,gate_core,detection,governance,governance_cli,remediation,security_lab,dashboard,enterprise_dashboard,runtime_guard,runtime_lab,trusted_scan,exceptions,providers,llm_controls,runtime_service,runtime_client,audit_export,model_gate,rag_guard,enterprise_runtime,ai_ml_bom -m unittest discover -s tests -v
@@ -388,7 +410,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          python integrations/community/showcase.py --evidence showcase-evidence --source "$SOURCE_SHA / run $GITHUB_RUN_ID" --output showcase.html > showcase-report.json
+          python integrations/community/showcase.py --evidence showcase-evidence --source "$SOURCE_SHA / run $GITHUB_RUN_ID" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --output showcase.html > showcase-report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

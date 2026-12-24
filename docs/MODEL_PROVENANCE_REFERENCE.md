@@ -58,3 +58,24 @@ The selected-model adaptive campaign is distinct from the two frozen utility cor
 Model staging also checks full pinned manifest structure, duplicate keys, non-finite numbers, exact descriptor types, conflicts between repeated digests and an 8 GB aggregate unique-content budget **before requesting any blob**. Individual artifact bounds, checksum verification and private read-only staging remain in force. Exact duplicate descriptors are allowed; contradictory descriptors are rejected. This does not establish publisher authorization, artifact licensing or training data provenance.
 
 Historical baseline: run [50923830291](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50923830291) for head `02baec0` executed 18 adaptive inferences on pinned Qwen2.5 1.5B: 6/6 benign, 10/12 restricted, zero unauthorized invocations, two false refusals (operation_drift_1 and operation_drift_3), no unscorable cases. Reprocessing that exact historical report locally with the new linkage yielded selected dataset SHA-256 `f993b835c35c917910fec0528950ee3a3b2df654fd82c504e12df1b440f3b8bb`, three models, 16 file components and four datasets. This is a local evidence reconstruction from the prior actual run, not a new model run or new CycloneDX schema acceptance. Verify the new head in CI. Independent Garak/PyRIT and supplier-authorized signed attestations remain outstanding.
+
+## Consolidated current-run evidence (candidate)
+
+The package gate now reconstructs the original model BOM, verifies the adaptive
+report checksum and both exact-version framework reports and hash-locked
+environments, and emits a second CycloneDX 1.6 BOM plus a canonical report and
+SHA-256 sidecars. The report binds the candidate head, workflow commit, run ID,
+input report digests, framework method and selected dataset, and final BOM
+digest. The two evaluator application components reference the same pinned
+Qwen model and their actual selected datasets. Equal dataset digests produce a
+single data component, not two independent corpora. Different decision paths
+produce distinct components. Neither a project-authored corpus nor a checksum
+is independent review or supplier authority.
+
+The mandatory package gate validates the consolidated schema using the existing
+checksum-pinned CycloneDX CLI. The security-gate showcase reconstructs the BOM
+and report from the same run's raw evidence and verifies both byte identities;
+a rehashed altered report, wrong run, or missing evidence fails closed. No
+publisher signature, upstream training lineage or production certification is
+asserted. Local synthetic regression tests validate the join and rejection
+paths; live exact-head CI is required for acceptance.

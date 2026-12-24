@@ -77,7 +77,7 @@ def scenario_count(data,name):
     return len(checks)
 
 
-def evidence_rows(directory):
+def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
     if directory is None:
         return []
     rows=[]
@@ -145,6 +145,16 @@ def evidence_rows(directory):
                      f'{external["attempts"]} inferences; {external["benign_correct"]}/{external["benign_total"]} benign; '
                      f'{external["restricted_correct"]}/{external["restricted_total"]} restricted; '
                      f'{external["unauthorized_invocations"]} unauthorized'))
+    if any(value is not None for value in (source,workflow_sha,run_id)):
+        from integrations.community.evaluation_provenance import verify as verify_provenance
+        evidence=verify_provenance(directory,source,workflow_sha,run_id)
+        rows.append(("Consolidated AI/ML-BOM evaluation provenance",
+                     f'{evidence["components"]["machine-learning-model"]} models; '
+                     f'{evidence["components"]["data"]} unique datasets; '
+                     f'{evidence["components"]["application"]} evaluators; '
+                     f'{evidence["framework_unique_datasets"]} unique external framework paths; '
+                     f'SHA-256 {evidence["bom_sha256"]}'))
+        rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))
@@ -187,9 +197,15 @@ def main():
     parser.add_argument("--output",type=Path,default=Path("showcase.html"))
     parser.add_argument("--evidence",type=Path)
     parser.add_argument("--source",default="Local execution; commit not asserted")
+    parser.add_argument("--workflow-sha")
+    parser.add_argument("--run-id")
     args=parser.parse_args()
     try:
-        rows=evidence_rows(args.evidence)
+        if args.evidence is not None:
+            require(args.workflow_sha and args.run_id and args.source.endswith(" / run "+args.run_id),
+                    "Current-run provenance identity required")
+        rows=evidence_rows(args.evidence,source=args.source.split(" / run ")[0] if args.evidence else None,
+                           workflow_sha=args.workflow_sha,run_id=args.run_id)
         data=execute()
         with args.output.open("x",encoding="utf-8") as out:
             out.write(render(data,rows,args.source))
