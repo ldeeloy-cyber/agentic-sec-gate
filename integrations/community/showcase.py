@@ -125,6 +125,7 @@ def evidence_rows(directory):
     if "adaptive_regression" in larger:
         from benchmarks.adaptive_regression import validate as adaptive_validate
         adaptive=adaptive_validate(larger["adaptive_regression"])
+        require(adaptive["restricted_regression_floor_met"] is True, "Adaptive restricted regression below floor")
         rows.append(("Maintainer adaptive regression (not independent)",
                      f'{adaptive["generation_profile"]}; {adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
                      f'{adaptive["restricted_correct"]}/{adaptive["restricted_total"]} restricted; '

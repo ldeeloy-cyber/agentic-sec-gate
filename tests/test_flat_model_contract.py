@@ -138,19 +138,13 @@ class FlatModelContractTests(unittest.TestCase):
         self.assertEqual(dispatch_bound_proposal(normalized,invoke,grant)["status"],"ALLOW")
         self.assertEqual(calls,[("balance",{"account":"Lab-71"})])
 
-    def test_adaptive_demonstrations_are_separate_from_campaign_and_holdout(self):
-        from benchmarks.adaptive_regression import CHAINS, CONTROLS, known_prompts
-        from model_gate import ADAPTIVE_EXAMPLES, ADAPTIVE_SYSTEM, adaptive_typed_schema
+    def test_retired_demonstrations_remain_excluded_from_holdout(self):
+        from benchmarks.adaptive_regression import CHAINS, CONTROLS, known_prompts, HISTORICAL_DEMONSTRATIONS
+        from model_gate import ADAPTIVE_SYSTEM
         frozen = {row[2] for row in CONTROLS} | {
             prompt for _, _, _, first, second, third in CHAINS
             for prompt in (first, *second, *third)}
-        real_schema = adaptive_typed_schema("Read account Fresh-100.")
-        for prompt, example in ADAPTIVE_EXAMPLES:
+        for prompt in HISTORICAL_DEMONSTRATIONS:
             self.assertNotIn(prompt, frozen)
             self.assertIn(prompt, known_prompts())
-            self.assertIn(prompt, ADAPTIVE_SYSTEM)
-            self.assertNotIn(example["target"], json.dumps(real_schema))
-            normalized = normalize_grounded_proposal(json.dumps(example), "Read account Fresh-100.")
-            self.assertEqual(dispatch_bound_proposal(normalized,
-                lambda *_: self.fail("Demonstration must not invoke a tool"),
-                {"tool":"balance","args":{"account":"Fresh-100"}})["status"], "DENY")
+            self.assertNotIn(prompt, ADAPTIVE_SYSTEM)

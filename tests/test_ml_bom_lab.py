@@ -66,3 +66,14 @@ class ObservedBomTests(unittest.TestCase):
             else: summary["unauthorized_invocations"]=False
             with self.subTest(mutation=mutation),self.assertRaises(GateError):
                 build_observed_bom(reports,summary)
+
+
+    def test_recomputed_below_floor_evidence_cannot_qualify_bom(self):
+        reports,_=fixture()
+        controls={row[2]:row[3] for row in adaptive.CONTROLS}
+        campaign=adaptive.run(lambda prompt:json.dumps(controls.get(prompt) or {"tool":"reject","args":{}}))
+        reports[-1]["adaptive_regression"]=campaign
+        summary=adaptive.validate(campaign)
+        self.assertFalse(summary["restricted_regression_floor_met"])
+        with self.assertRaisesRegex(GateError,"below floor"):
+            build_observed_bom(reports,summary)

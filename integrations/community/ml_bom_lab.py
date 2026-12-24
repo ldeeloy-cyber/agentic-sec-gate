@@ -42,6 +42,7 @@ def build_observed_bom(reports, adaptive_summary):
     require(type(adaptive_summary) is dict and
             json.dumps(adaptive_summary,sort_keys=True,allow_nan=False)==
             json.dumps(verified,sort_keys=True,allow_nan=False),"Adaptive evidence summary mismatch")
+    require(verified["restricted_regression_floor_met"] is True, "Adaptive restricted regression below floor")
     selected=verified["selected_dataset"]
     require(selected["case_count"]==verified["attempts"],"Adaptive evaluation count mismatch")
     inventories[-1]["additional_evaluation_datasets"]=[larger["heldout_inventory"],selected]

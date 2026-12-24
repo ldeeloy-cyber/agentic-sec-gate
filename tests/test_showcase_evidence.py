@@ -86,7 +86,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             rows=evidence_rows(root)
             self.assertIn(("OpenBao / SPIRE / Keycloak / OPA / CycloneDX","114 scenarios passed"),rows)
             self.assertIn(("Maintainer adaptive regression (not independent)",
-                           "typed-branch-v2; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
+                           "typed-branch-v1; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)
@@ -102,6 +102,15 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                   "adaptive_dataset":adaptive_summary["selected_dataset"],
                   "adaptive_plan_sha256":adaptive_summary["plan_sha256"],
                   "adaptive_generation_profile":adaptive_summary["generation_profile"]})
+            # Even structurally valid adaptive observations cannot qualify below the floor.
+            accepted=model["adaptive_regression"]
+            model["adaptive_regression"]=adaptive.run(
+                lambda prompt:json.dumps(controls.get(prompt) or {"tool":"reject","args":{}}))
+            write("larger-model-report.json",model)
+            with self.assertRaisesRegex(GateError,"below floor"):
+                evidence_rows(root)
+            model["adaptive_regression"]=accepted
+            write("larger-model-report.json",model)
             # Reject otherwise valid files if one unrelated evidence report is oversized.
             write("vault-report.json",checks(101))
             with self.assertRaisesRegex(GateError,"Invalid evidence: vault-report.json"):

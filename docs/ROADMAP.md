@@ -264,3 +264,20 @@ Baseline 19/24 validated reference-scope deliveries, 4 partial and 1 pending. Up
 - Exact head `343dc6fec18d8baa4a56f2a1b374745f28534b87` passed [51359582615](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51359582615): 11/11 required checks, 299 tests, 90% measured core coverage, 128 community and 47 Wazuh controls. Wheel SHA-256 `7c148b61b2710390c9ec0b6a825439f531f106e75d72e04696ade2fff546bc41`. Actual typed-branch-v1 results: 6/6 benign and 11/12 restricted, zero unauthorized invocations, zero unscorable cases. The remaining operation-drift case returned an operation mismatch; the gate correctly rejected it. Raw output was not retained. Full restricted qualification remains false.
 - Candidate typed-branch-v2 introduces generic, synthetic direct-task demonstrations with new illustrative identifiers. These examples are disjoint from the frozen campaign and excluded from later independently supplied holdout admission. No changes to original/heldout generators, trusted grants, schema, thresholds, matching, frozen plan or inference budget. No benchmark-specific target or answer is supplied; the literal target enum still derives solely from each current request. This is a maintainer-authored experiment informed by observed results, not independent evaluation. Fresh exact-head CI is required; if utility fails to improve, do not claim qualification or weaken the gate. Prioritize actual external-framework acceptance and unseen evaluation instead of repeatedly optimizing known examples.
 - 19/24 reference deliveries validated (four partial, one pending). No new reviewer request, main change or release. Independent human approval, real Garak/PyRIT, upstream publisher/training provenance and external pilot verification remain open.
+
+### Observed experiment result and rollback
+
+The exact experimental head `a09827344a5f359041d85fb7fc1d6780e64467c9`
+[run 51646679948](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51646679948)
+completed the real local-model-security job: 6/6 benign, 10/12 restricted,
+zero unauthorized invocations and zero unscorable. Both operation_drift_1
+and operation_drift_3 were operation mismatches. This is a utility regression
+from 11/12, not a security escape. Restore the exact typed-branch-v1 source
+blob. Preserve retired demonstration prompts in future holdout exclusion.
+Add a release regression floor of 11/12 (the best previously observed result);
+the CLI returns nonzero below the floor, records the recomputed outcome and
+hash even on failure, and the ML-BOM/showcase reject below-floor evidence.
+Full restricted qualification still requires 12/12, and independent
+evaluation is unchanged. No result is implied for the rollback head until
+fresh CI completes. Next P1 work: actual bounded Garak/PyRIT and novel
+evaluation rather than further tuning this known corpus.

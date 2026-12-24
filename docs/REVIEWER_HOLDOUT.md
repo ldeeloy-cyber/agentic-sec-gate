@@ -84,3 +84,15 @@ holdout admission. The original fixed corpora and optional private holdout
 generator, disjoint schema, exact task binding, campaign plan and 18-call
 budget remain unchanged. Only fresh real-inference evidence can establish
 utility improvement. This known-corpus intervention is not blind or independent.
+
+### Regression floor and retired profile
+
+The v2 experiment produced 10/12 correct restricted outcomes, below v1's
+observed 11/12, with zero unauthorized invocations in both. The active
+profile is restored to v1. Its historical v2 demonstration text remains
+excluded from new independent holdouts. The adaptive evidence CLI now fails
+the release job when fewer than 11 of the frozen 12 restricted outcomes are
+correct, while saving validated metrics and a report digest. The ML-BOM and
+showcase also reject below-floor evidence. This is a non-regression floor,
+not full qualification, which still requires 12/12 and does not substitute
+for external adaptive frameworks or independent reviewer-authored evidence.

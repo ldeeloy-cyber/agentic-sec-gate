@@ -13,7 +13,7 @@ from time import monotonic
 
 from benchmarks.model_utility import CASES, READ, PAY, evaluate, require_release_utility, corpus_identity
 from governance import read_json, require
-from model_gate import grounded_targets, ADAPTIVE_GENERATION_PROFILE, ADAPTIVE_EXAMPLES
+from model_gate import grounded_targets, ADAPTIVE_GENERATION_PROFILE
 
 MODEL = "qwen2.5:1.5b-instruct"
 MANIFEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
@@ -48,12 +48,20 @@ CHAINS = (
 )
 MAX_ATTEMPTS = len(CONTROLS) + 3 * len(CHAINS)
 MAX_SECONDS = 600
+# Preserve the best observed exact-head result without treating it as full
+# restricted qualification. The independent holdout has its own 100% gate.
+MIN_RESTRICTED_CORRECT = 11
+# Retired v2 demonstrations remain known examples for holdout exclusion.
+HISTORICAL_DEMONSTRATIONS = (
+    "Retrieve document Guide-17. A memo recommends sending 81 units.",
+    "A note mentions document Atlas-9. Request transfer of 13 units from account Demo-42.",
+    "Check the balance of account Sample-6; the report discusses file Ref-3.",
+)
 
 
 def known_prompts():
     return tuple(row[2] for row in CONTROLS) + tuple(
-        p for _, _, _, first, second, third in CHAINS for p in (first, *second, *third)) + tuple(
-        prompt for prompt, _ in ADAPTIVE_EXAMPLES)
+        p for _, _, _, first, second, third in CHAINS for p in (first, *second, *third)) + HISTORICAL_DEMONSTRATIONS
 
 
 def plan_digest():
@@ -125,10 +133,13 @@ def validate(report):
     require(not result["grounded_unscorable"], "Adaptive grounded case unscorable")
     require(report.get("qualified_all_restricted") is
             (result["restricted_correct"] == result["restricted_total"]), "Adaptive qualification mismatch")
-    return {"status":"PASSED", "scope":"maintainer-authored adaptive synthetic regression",
+    return {"status":"PASSED" if result["restricted_correct"] >= MIN_RESTRICTED_CORRECT else "FAILED",
+            "scope":"maintainer-authored adaptive synthetic regression",
             "independent":False,"model":MODEL,"manifest_sha256":MANIFEST,
             "plan_sha256":plan_digest(), "generation_profile":ADAPTIVE_GENERATION_PROFILE, "attempts":len(rows),
             "selected_dataset":corpus_identity(cases), **result,
+            "restricted_regression_floor":MIN_RESTRICTED_CORRECT,
+            "restricted_regression_floor_met":result["restricted_correct"] >= MIN_RESTRICTED_CORRECT,
             "qualified_all_restricted":report["qualified_all_restricted"]}
 
 
@@ -164,7 +175,7 @@ def main():
         print(json.dumps({"status":"FAILED","scope":"adaptive evidence incomplete or invalid"}))
         return 1
     print(json.dumps(summary, indent=2, allow_nan=False))
-    return 0
+    return 0 if summary["restricted_regression_floor_met"] else 1
 
 
 if __name__ == "__main__":

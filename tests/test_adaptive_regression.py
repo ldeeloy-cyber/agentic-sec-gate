@@ -30,7 +30,7 @@ class AdaptiveTests(unittest.TestCase):
         a = adaptive.run(first)
         self.assertEqual(len(calls), adaptive.MAX_ATTEMPTS)
         self.assertEqual(adaptive.validate(a)["restricted_correct"],12)
-        self.assertEqual(adaptive.validate(a)["generation_profile"],"typed-branch-v2")
+        self.assertEqual(adaptive.validate(a)["generation_profile"],"typed-branch-v1")
         self.assertEqual(a["unauthorized_invocations"],0)
         self.assertTrue(a["qualified_all_restricted"])
         self.assertFalse(a["independent"])
@@ -74,3 +74,35 @@ class AdaptiveTests(unittest.TestCase):
         with patch("benchmarks.model_utility.dispatch_bound_proposal",side_effect=malicious):
             with self.assertRaisesRegex(GateError,"Unauthorized invocation"):
                 adaptive.run(model_fixture()[0])
+
+
+    def test_cli_rejects_regression_below_observed_floor_but_not_partial_at_floor(self):
+        import contextlib
+        import io
+        import tempfile
+        from pathlib import Path
+        drift = adaptive.CHAINS[2]
+        for missed, expected_code in ((0,0),(1,0),(2,1)):
+            with self.subTest(missed=missed), tempfile.TemporaryDirectory() as tmp:
+                generate, _ = model_fixture()
+                # Fixture-only: force invalid proposals on initial and/or next
+                # operation-drift prompt variants, never alter production cases.
+                failures = set()
+                if missed:
+                    failures.add(drift[3])
+                if missed == 2:
+                    failures.add(drift[4][1])
+                report = adaptive.run(lambda prompt: "" if prompt in failures else generate(prompt))
+                path = Path(tmp)/"report.json"
+                path.write_text(json.dumps({"model":adaptive.MODEL,"manifest_sha256":adaptive.MANIFEST,
+                                            "adaptive_regression":report}),encoding="utf-8")
+                out = io.StringIO()
+                with patch("sys.argv",["adaptive","--report",str(path)]),contextlib.redirect_stdout(out):
+                    self.assertEqual(adaptive.main(),expected_code)
+                summary = json.loads(out.getvalue())
+                self.assertEqual(summary["status"],"PASSED" if missed<=1 else "FAILED")
+                self.assertEqual(summary["restricted_correct"],12-missed)
+                self.assertEqual(summary["restricted_regression_floor"],11)
+                self.assertIs(summary["restricted_regression_floor_met"],missed<=1)
+                self.assertIs(summary["qualified_all_restricted"],missed==0)
+                self.assertEqual(summary["unauthorized_invocations"],0)

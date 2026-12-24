@@ -207,9 +207,11 @@ jobs:
           cat model-release-report.json
       - name: Validate bounded adaptive regression evidence
         run: |
-          python -m benchmarks.adaptive_regression --report larger-model-report.json > adaptive-regression-report.json
+          status=0
+          python -m benchmarks.adaptive_regression --report larger-model-report.json > adaptive-regression-report.json || status=$?
           cat adaptive-regression-report.json
           sha256sum adaptive-regression-report.json > adaptive-regression-report.sha256
+          exit "$status"
       - name: Validate observed AI/ML-BOM with pinned CycloneDX CLI
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/cdx-ml" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
