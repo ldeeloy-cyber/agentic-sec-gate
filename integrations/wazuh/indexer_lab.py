@@ -7,6 +7,7 @@ import contextlib
 import json
 from pathlib import Path
 import secrets
+import re
 import ssl
 import subprocess
 import sys
@@ -59,7 +60,7 @@ def certificates(root):
     return ca
 
 
-def configuration(root):
+def configuration(root,bootstrap_hash):
     path=root/"opensearch.yml"
     path.write_text("""network.host: 0.0.0.0
 node.name: agentic-indexer
@@ -85,7 +86,12 @@ plugins.security.allow_default_init_securityindex: true
     # No default known-password accounts. The lab bootstraps with the private
     # administrative TLS certificate then creates only disposable scoped users.
     users=root/"internal_users.yml"
-    users.write_text('_meta:\n  type: "internalusers"\n  config_version: 2\n')
+    # A nonempty internal-user configuration is required by the security
+    # plugin. Use an unguessable one-run bootstrap hash, not any vendor default.
+    need(re.fullmatch(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}",bootstrap_hash),"Invalid bootstrap hash")
+    users.write_text('_meta:\n  type: "internalusers"\n  config_version: 2\n'
+                     +'lab_bootstrap:\n  hash: "'+bootstrap_hash+'"\n  reserved: true\n'
+                     +'  backend_roles: ["admin"]\n  description: "Disposable unused bootstrap account"\n')
     users.chmod(0o644)
     return path,users
 
@@ -93,9 +99,15 @@ plugins.security.allow_default_init_securityindex: true
 @contextlib.contextmanager
 def running(root):
     ca=certificates(root)
-    config,users=configuration(root)
     name="agentic-indexer-"+secrets.token_hex(6)
     command(["docker","pull","--platform","linux/amd64",IMAGE],timeout=420)
+    bootstrap=command(["docker","run","--rm","--network","none",
+        "-e","JAVA_HOME=/usr/share/wazuh-indexer/jdk",
+        "--entrypoint","/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh",
+        IMAGE,"-p",secrets.token_urlsafe(48)+"aA1!"],timeout=30).decode()
+    matches=re.findall(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}",bootstrap)
+    need(len(matches)==1,"Expected bootstrap hash")
+    config,users=configuration(root,matches[0])
     settings=["docker","run","-d","--name",name,"--hostname","agentic-indexer",
               "--publish","127.0.0.1::9200","--memory","4g","--cpus","2",
               "--ulimit","memlock=-1:-1","--ulimit","nofile=65536:65536",
@@ -122,15 +134,29 @@ def running(root):
                 result=exc
             with result:
                 raw=result.read(262145)
-                need(result.code in expected and len(raw)<=262144,
-                     "Indexer administrative response: "+str(result.code))
+                need(len(raw)<=262144,"Indexer administrative response size")
+                if result.code not in expected:
+                    # Only fixed endpoint labels and safe error-type tokens;
+                    # never log request/response bodies or credentials.
+                    code="unknown"
+                    try:
+                        error=decode(raw).get("error")
+                        if isinstance(error,dict):
+                            candidate=error.get("type")
+                            if isinstance(candidate,str) and re.fullmatch(r"[a-zA-Z0-9_]{1,80}",candidate):
+                                code=candidate
+                    except (IntakeError,AttributeError):
+                        pass
+                    raise RuntimeError("Indexer administrative "+method+" "+path+": "+str(result.code)+" "+code)
                 return decode(raw)
         deadline=monotonic()+180
         while monotonic()<deadline:
             try:
                 health=admin("GET","/_cluster/health")
                 if health.get("status") in ("yellow","green"):
-                    break
+                    roles=admin("GET","/_plugins/_security/api/roles")
+                    if type(roles) is dict and roles:
+                        break
             except (RuntimeError,URLError,OSError,IntakeError):
                 pass
             sleep(3)
