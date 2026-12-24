@@ -45,6 +45,12 @@ read-back, TLS CA/hostname validation and per-tenant custom index isolation.
 The real pinned Wazuh Indexer acceptance job requires fresh CI. External
 hosts, retention, immutable audit, manager alert routing and HA remain open.
 
+The following [PostgreSQL replication candidate](docs/FAILOVER_REFERENCE.md)
+adds a disposable synchronous standby and promotion only after verifying that
+the old writer is stopped. The lab tests preservation of the guarded grant,
+quota and STOP state; exact CI is required. This is not automatic or
+multi-host production failover.
+
 ## Architecture
 
 ```mermaid

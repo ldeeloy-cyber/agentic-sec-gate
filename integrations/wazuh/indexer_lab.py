@@ -62,7 +62,7 @@ def certificates(root):
 
 def configuration(root,bootstrap_hash):
     path=root/"opensearch.yml"
-    path.write_text("""network.host: 0.0.0.0
+    path.write_text("""network.host: _site_
 node.name: agentic-indexer
 cluster.name: agentic-reference-lab
 path.data: /var/lib/wazuh-indexer
@@ -100,6 +100,7 @@ plugins.security.allow_default_init_securityindex: true
 def running(root):
     ca=certificates(root)
     name="agentic-indexer-"+secrets.token_hex(6)
+    network=name+"-net"
     command(["docker","pull","--platform","linux/amd64",IMAGE],timeout=420)
     bootstrap=command(["docker","run","--rm","--network","none",
         "-e","JAVA_HOME=/usr/share/wazuh-indexer/jdk",
@@ -108,7 +109,7 @@ def running(root):
     matches=re.findall(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}",bootstrap)
     need(len(matches)==1,"Expected bootstrap hash")
     config,users=configuration(root,matches[0])
-    settings=["docker","run","-d","--name",name,"--hostname","agentic-indexer",
+    settings=["docker","run","-d","--name",name,"--hostname","agentic-indexer","--network",network,
               "--publish","127.0.0.1::9200","--memory","4g","--cpus","2",
               "--ulimit","memlock=-1:-1","--ulimit","nofile=65536:65536",
               "-e","OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"]
@@ -117,6 +118,7 @@ def running(root):
                           (root/"node-key.pem","certs/node-key.pem")):
         settings.extend(["-v",str(source)+":"+CONFDIR+"/"+target+":ro"])
     try:
+        command(["docker","network","create",network])
         command(settings+[IMAGE],timeout=30)
         binding=command(["docker","port",name,"9200/tcp"]).decode().strip()
         need(binding.startswith("127.0.0.1:") and binding.count(":")==1,"Unexpected indexer binding")
@@ -167,6 +169,7 @@ def running(root):
         yield endpoint,ca,admin
     finally:
         subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
+        subprocess.run(["docker","network","rm",network],capture_output=True,timeout=30)
 
 
 def run(root):
@@ -174,6 +177,7 @@ def run(root):
     def check(name,result):
         need(result,name)
         checks.append(name)
+        print("Indexer check passed: "+name,file=sys.stderr,flush=True)
     def rejected(fn):
         try:
             fn()
@@ -199,7 +203,7 @@ def run(root):
                                 "mappings":{"dynamic":"strict","properties":fields}})
             admin("PUT","/_plugins/_security/api/roles/"+role,
                   {"cluster_permissions":[],"index_permissions":[{"index_patterns":[idx],
-                   "allowed_actions":["indices:data/write/index","indices:data/read/get","indices:data/read/search*"]}],
+                   "allowed_actions":["indices:data/write/index*","indices:data/read/get*","indices:data/read/search*"]}],
                    "tenant_permissions":[]})
             admin("PUT","/_plugins/_security/api/internalusers/"+username,{"password":password})
             admin("PUT","/_plugins/_security/api/rolesmapping/"+role,{"users":[username],"backend_roles":[],"hosts":[]})
@@ -208,6 +212,7 @@ def run(root):
                 f.write(canonical({"username":username,"password":password}))
             path.chmod(0o600)
             clients[tenant]=Indexer(endpoint,tenant,ca,path)
+            print("Indexer configured scoped account: "+tenant,file=sys.stderr,flush=True)
         alpha,beta=clients["alpha"],clients["beta"]
         row=store.export("alpha")[0]
         # Pre-existing matching create simulates a lost ACK after remote commit.
@@ -275,5 +280,5 @@ if __name__=="__main__":
     except Exception as exc:
         # Error labels from this reference are fixed; HTTP bodies and credentials
         # must not be logged. Emit only exception category.
-        print("Indexer lab failed: "+(str(exc) if isinstance(exc,RuntimeError) else type(exc).__name__),file=sys.stderr)
+        print("Indexer lab failed: "+(str(exc) if isinstance(exc,(RuntimeError,IntakeError)) else type(exc).__name__),file=sys.stderr)
         raise SystemExit(1)

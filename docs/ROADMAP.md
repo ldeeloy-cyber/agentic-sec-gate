@@ -346,3 +346,20 @@ evaluation rather than further tuning this known corpus.
   its 15 exact checks must be verified in the showcase. This is custom
   projection indexing, not production alert routing, independent pilot or
   immutable retention. Macro 19/24 unchanged; no rule change or reviewer request.
+
+## 2026-12-24 — P2.3 guarded PostgreSQL replication candidate
+
+- Isolated Wazuh Indexer attempt [51665098824](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51665098824)
+  failed during administrative preparation with HTTP 500. The subsequent
+  [bootstrap correction](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51665493685)
+  reached an intake error; additional restricted action diagnostics and
+  a dedicated container network/site-local bind are added. Do not count
+  indexer acceptance until the actual job and package/showcase pass.
+- Next candidate also adds a physical synchronous PostgreSQL standby and
+  controlled old-writer termination before promotion. Preserves the real
+  guarded claim state, shared quota, audit and STOP across the disposable
+  primary/replica pair, with distinct TLS trust and replication account.
+  Three harness unit regressions passed locally. Eighteen real Linux checks
+  remain pending exact-head CI. No auto-retry uncertain grants, no automatic
+  production failover, no multi-host/quorum certification, no reviewer request
+  or rule change. Macro 19/24 unchanged.

@@ -78,7 +78,7 @@ class Indexer:
         except HTTPError as exc:
             response = exc
         with response as result:
-            require(result.code in expected_codes, "Indexer HTTP response rejected")
+            require(result.code in expected_codes, f"Indexer {method} response rejected: {result.code}")
             payload = result.read(MAX_REPLY + 1)
             require(len(payload) <= MAX_REPLY and monotonic() < deadline, "Indexer response budget")
             data = decode(payload)

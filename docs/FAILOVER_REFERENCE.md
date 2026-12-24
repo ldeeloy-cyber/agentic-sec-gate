@@ -129,3 +129,34 @@ target network default-deny egress, externally enforced ingress throttling,
 SLO/RPO/RTO and recovery drills, real side-effect fencing, immutable remote
 audit and independent target pilot. No production HA or release approval is
 implied by this reference.
+
+## P2.3 synchronous ledger replica and controlled promotion candidate
+
+A separate disposable Linux lab uses two PostgreSQL containers on a dedicated
+Docker network and the same pinned image as the existing federation lab.
+The primary and standby listen only on loopback-published host ports; libpq
+requires verified TLS to both, and physical base backup and WAL streaming
+use a separate replication account, password file and verified primary
+certificate. The primary is configured for synchronous remote apply only
+after the named standby is observed streaming. No automatic failover or
+automatic restart of the old writer is implemented.
+
+The lab uses the actual guarded schema and restricted worker/operator roles,
+claims one uncertain synthetic grant, completes another, exercises the
+shared claim quota, and commits global STOP. It compares the standby's
+visible grants, ordered audit transitions, quota and latch against the old
+primary. It kills the disposable old primary and verifies it has stopped
+and its endpoint denies connections **before** granting promotion. After
+promotion it requires exact ledger state, denied uncertain and completed
+replay, denied new claims, idempotent STOP audit and continued old-writer
+shutdown. There is no real operation retry or release of uncertain grants.
+This deliberately tests safety after failover, not service availability after
+STOP. A single-container promotion is not real host fencing or quorum.
+
+The 18 planned real checks are required by the package gate and the
+showcase; three targeted unit regressions exercise the fencing order,
+fencing failure and private staged credential properties. Exact candidate CI
+must pass before claiming the replication acceptance. Separate fault domains,
+a real quorum/fencing system, failback/rebuild, ongoing synchronous protection
+after promotion, target SLO/RTO/RPO, external managed identity/PDP resilience
+and immutable audit remain unqualified. No production failover action.
