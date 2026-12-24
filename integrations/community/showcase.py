@@ -157,15 +157,17 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
         rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
         indexer=read_json(directory/"indexer-report.json")
         from integrations.wazuh.indexer_lab import IMAGE
-        require(indexer.get("image")==IMAGE and scenario_count(indexer,"indexer-report.json")==15,
+        require(indexer.get("image")==IMAGE and scenario_count(indexer,"indexer-report.json")==19,
                 "Invalid real indexer evidence")
         required={"create_exact_real_indexer","duplicate_create_readback","pending_exact_readback",
                   "restart_incremental","no_duplicate_cursor","beta_separate_index",
                   "indexer_role_denies_cross_tenant","indexer_role_denies_cross_tenant_write",
-                  "indexer_role_denies_delete","scoped_search_alpha","scoped_search_beta",
-                  "wrong_ca_rejected","wrong_credential_rejected","auth_failure_pending","authenticated_recovery"}
+                  "indexer_role_denies_delete","bulk_delete_denied","bulk_cross_tenant_denied",
+                  "scoped_search_alpha","scoped_search_beta",
+                  "wrong_ca_rejected","wrong_credential_rejected","auth_failure_pending","authenticated_recovery",
+                  "changed_document_rejected","changed_document_pending_preserved"}
         require(set(indexer["checks"])==required,"Missing indexer scenario")
-        rows.append(("Wazuh Indexer custom tenant indexes","15 authenticated synthetic scenarios passed"))
+        rows.append(("Wazuh Indexer custom tenant indexes","19 authenticated synthetic scenarios passed"))
         ha=read_json(directory/"postgres-ha-report.json")
         from integrations.community.postgres_ha_lab import IMAGE as HA_IMAGE
         require(ha.get("image")==HA_IMAGE and scenario_count(ha,"postgres-ha-report.json")==18,

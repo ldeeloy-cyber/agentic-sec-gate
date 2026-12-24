@@ -51,6 +51,11 @@ the old writer is stopped. The lab tests preservation of the guarded grant,
 quota and STOP state; exact CI is required. This is not automatic or
 multi-host production failover.
 
+Exact head `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532` passed the actual
+[Wazuh Indexer 15/15 job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157402)
+and [PostgreSQL replica 18/18 job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157545).
+The full [integrated run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736) passed 15/15 applicable jobs, 318 tests, 90% measured core coverage, zero scanner findings and the consolidated showcase. The follow-up adds four negative indexer controls; exact new CI is required.
+
 ## Architecture
 
 ```mermaid

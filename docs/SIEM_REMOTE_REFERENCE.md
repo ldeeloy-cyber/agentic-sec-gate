@@ -188,3 +188,16 @@ updates outside this adapter; create-only client behavior is not a server
 immutability policy. Official context:
 [OpenSearch create-only API](https://docs.opensearch.org/latest/api-reference/document-apis/index-document/)
 and [Wazuh Indexer security](https://documentation.wazuh.com/current/user-manual/wazuh-indexer/security.html).
+
+### Exact bounded indexer checkpoint and next negative controls
+
+Head `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532` passed the
+[real Wazuh Indexer job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157402)
+with all 15 defined checks. The scoped role includes the internal
+`indices:data/write/bulk*` cluster and exact-index action needed by the
+index engine for single-document creation; it does not grant broad
+`write`, tenant wildcards, or explicit deletion. The next revision adds
+four real checks: bulk deletion denial, bulk cross-tenant create denial,
+pre-existing changed-source rejection, and pending cursor preservation
+without overwriting that document. They are required in the exact-head
+showcase along with the original 15; fresh CI is required.

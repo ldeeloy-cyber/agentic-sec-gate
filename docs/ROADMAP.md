@@ -363,3 +363,29 @@ evaluation rather than further tuning this known corpus.
   remain pending exact-head CI. No auto-retry uncertain grants, no automatic
   production failover, no multi-host/quorum certification, no reviewer request
   or rule change. Macro 19/24 unchanged.
+
+## 2026-12-24 — real SIEM and PostgreSQL acceptance checkpoints
+
+- Exact `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532`:
+  [Wazuh Indexer 15/15](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157402)
+  real authenticated custom projection indexing, tenant search/separation,
+  certificate and credential rejection, exact read-back and pending recovery.
+  Add four negative controls for bulk actions and mismatching pre-existing
+  indexed content in the next candidate. The separate scope and immutability
+  caveats remain; production retention and alert routing not qualified.
+- [PostgreSQL HA 18/18](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157545)
+  passed on the same head, repeating the earlier
+  [18/18 result](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51665905278/job/159706212003).
+  Physical TLS streaming, synchronous remote apply, preserved grants/audit/quota
+  and STOP, controlled promotion only after old writer stopped; single-host
+  reference only. No production quorum, independent pilot or stable release.
+
+Full exact-head integrated run
+[51666196736](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736)
+passed 15/15 applicable jobs: 318 tests, 90% measured core coverage, zero
+scanner findings and consolidated showcase. No main-only publication or
+attestation was run on the PR. Consolidated observed BOM SHA-256
+`1d9f9f0435abe2b3242d229a6a8cc3044a3d6a075dbb50d1759b794a39ad86c4`.
+[Command Center evidence](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/artifacts/17801800152).
+The reference scope metric remains 19/24 until all missing matching
+acceptance requirements for the four partial items and stable GA are met.

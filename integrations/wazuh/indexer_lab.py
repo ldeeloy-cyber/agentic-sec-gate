@@ -233,6 +233,30 @@ def run(root):
               "PUT","/"+beta.index+"/_create/"+foreign["id"],canonical(foreign),monotonic()+20,(403,))[0]==403)
         check("indexer_role_denies_delete",alpha.request(
               "DELETE","/"+alpha.index+"/_doc/"+row["id"],None,monotonic()+20,(403,))[0]==403)
+        # The index engine internally needs bulk actions; check that the
+        # additional transport privilege cannot delete or cross tenant via bulk.
+        def bulk_denied(action,raw):
+            request=Request(endpoint+"/_bulk",data=raw,method="POST",
+                            headers={**alpha._headers,"Content-Type":"application/x-ndjson"})
+            try:
+                response=alpha._opener.open(request,timeout=8)
+            except HTTPError as exc:
+                response=exc
+            with response:
+                body=response.read(65537)
+                need(len(body)<=65536,"Bulk response budget")
+                if response.code==403:
+                    return True
+                if response.code!=200:
+                    return False
+                result=decode(body)
+                items=result.get("items")
+                return (result.get("errors") is True and type(items) is list and len(items)==1
+                        and type(items[0].get(action)) is dict and items[0][action].get("status")==403)
+        delete_line=canonical({"delete":{"_index":alpha.index,"_id":row["id"]}})+b"\n"
+        check("bulk_delete_denied",bulk_denied("delete",delete_line))
+        cross_line=canonical({"create":{"_index":beta.index,"_id":foreign["id"]}})+b"\n"+canonical(foreign)+b"\n"
+        check("bulk_cross_tenant_denied",bulk_denied("create",cross_line))
         admin("POST","/"+alpha.index+","+beta.index+"/_refresh")
         for c in (alpha,beta):
             _,result=c.request("GET","/"+c.index+"/_search?size=10",None,monotonic()+20,(200,))
@@ -269,6 +293,23 @@ def run(root):
         store.accept("alpha","workload",canonical({"schema_version":1,"events":[extra]}))
         check("auth_failure_pending",rejected(lambda:d.deliver(unauth,"workload")))
         check("authenticated_recovery",IndexDelivery(state).deliver(alpha,"workload")["event_count"]==1)
+        # A different stored document for an actual pending ID must neither be
+        # overwritten nor accepted as a receipt. This is a disposable fixture.
+        extra["id"]=f"{5:032x}"
+        store.accept("alpha","workload",canonical({"schema_version":1,"events":[extra]}))
+        latest=store.export("alpha")[-1]
+        changed={**latest,"outcome":"ERROR"}
+        admin("PUT","/"+alpha.index+"/_create/"+latest["id"],changed)
+        check("changed_document_rejected",rejected(lambda:d.deliver(alpha,"workload")))
+        db=store.connect()
+        try:
+            pending=db.execute("SELECT count(*) FROM indexer_deliveries WHERE target=? AND tenant=? AND exporter=? AND receipt_sha256 IS NULL",
+                               (alpha.target,"alpha","workload")).fetchone()[0]
+        finally:
+            db.close()
+        _,observed=alpha.request("GET","/"+alpha.index+"/_doc/"+latest["id"],None,monotonic()+20,(200,))
+        check("changed_document_pending_preserved",pending==1 and observed["_source"]==changed)
+
     return {"status":"PASSED","scope":"real isolated Wazuh Indexer custom projection indexes; not production or immutable retention",
             "image":IMAGE,"checks":checks,"total":len(checks)}
 

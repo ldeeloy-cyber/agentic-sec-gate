@@ -160,3 +160,12 @@ must pass before claiming the replication acceptance. Separate fault domains,
 a real quorum/fencing system, failback/rebuild, ongoing synchronous protection
 after promotion, target SLO/RTO/RPO, external managed identity/PDP resilience
 and immutable audit remain unqualified. No production failover action.
+
+The real PostgreSQL HA job passed all 18 scenarios on head
+`c69837764be59d22a85d906956faebcd36d7a804`
+([run 51665905278](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51665905278/job/159706212003))
+and again on `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532`
+([run 51666196736](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157545)).
+These are actual same-host, two-container, controlled-promotion lab
+observations. They do not establish arbitrary multi-host fencing, automatic
+failover, post-promotion redundancy, or production HA.
