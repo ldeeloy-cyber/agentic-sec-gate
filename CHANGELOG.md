@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0a1 (Enterprise reference candidate)
+
+- Add bounded real Garak IterativeProbe and PyRIT PromptSendingAttack component integrations, pinned wheel locks, offline model verification, mandatory upstream matrix and showcase evidence. Project-authored corpus; full vendor-native generative red teaming and independent validation remain open.
+
+- Read-only Command Center with live HTTPS token-introspection transport, pinned configured issuer origin, strict issuer/audience/access-token/expiry checks, operator-managed tenant/role membership and durable SQLite report/audit storage.
+- Local TLS, negative claim, restart, tenant isolation, revocation and fail-closed audit tests; packaged CLI and coverage entry. No production IdP or distributed HA acceptance asserted.
+- Bounded incremental SIEM delivery ledger with crash-safe, no-replace file publication, scoped replay and exact downstream-copy reconciliation; independent process and Wazuh reference acceptance. Not an authenticated indexer receipt or immutable retention.
+- Fresh-schema shared principal claim budgets and persistent operator-only stop, enforced transactionally across workers; fail closed on absent control state or legacy schema. In-flight audit completion remains possible; no automatic resume, production cancellation or database HA claim.
+- Adaptive-only operation-specific generation schema and direct-task/context instruction, with versioned profile in report/ML-BOM linkage; exact policy, frozen corpora and inference budget unchanged. A v2 demonstration experiment regressed (10/12 vs 11/12), so restore v1, retain example exclusions and add a CI regression floor of 11/12; full qualification remains 12/12.
+- Staged pilot and operational acceptance checklist. Requires RC5 qualification first.
+
 ## 3.0.0rc5 (stable-release candidate, not GA)
 
 - Add generated, project-authored authorization mutation regression and positive controls without modifying model utility thresholds, corpora or required workflow checks.

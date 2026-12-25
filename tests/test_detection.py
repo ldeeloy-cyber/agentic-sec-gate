@@ -61,6 +61,36 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(a["runs"][0]["results"][0]["partialFingerprints"],
                          b["runs"][0]["results"][0]["partialFingerprints"])
 
+    def test_v2_fingerprint_stable_with_unrelated_line_insertion(self):
+        a = self.scan("allow_shell = True\n")
+        b = self.scan("# comment\n\nvalue = 1\nallow_shell   =   True\n")
+        def keys(findings):
+            return build_sarif(findings, build_active_rules({}))["runs"][0]["results"][0]["partialFingerprints"]
+        self.assertEqual(keys(a)["agenticSecGate/v2"],keys(b)["agenticSecGate/v2"])
+        self.assertNotEqual(keys(a)["agenticSecGate/v1"],keys(b)["agenticSecGate/v1"])
+        self.assertEqual(a[0]["line"],1)
+        self.assertEqual(b[0]["line"],4)
+
+    def test_v2_distinguishes_repeated_findings_and_preserves_redaction(self):
+        from scanner import _line_shape
+        one = "openai_api_key = 'synthetic_fixture_key_one'"
+        two = "openai_api_key = 'synthetic_fixture_key_two'"
+        self.assertEqual(_line_shape(one),_line_shape(two))
+        a = self.scan(one+"\n"+two+"\n")
+        b = self.scan("# unrelated line\n"+one+"\n\n"+two+"\n")
+        self.assertEqual(len(a),2)
+        self.assertNotEqual(a[0]["stable_fingerprint"],a[1]["stable_fingerprint"])
+        self.assertEqual([x["stable_fingerprint"] for x in a],
+                         [x["stable_fingerprint"] for x in b])
+        self.assertNotIn("synthetic_fixture",json.dumps(a))
+
+    def test_v2_semantic_manifest_without_line_dependency(self):
+        doc = '{"mcpServers":{"demo":{"command":"npx","args":["-y","mcp-demo"]}}}'
+        a = self.scan(doc,".json")
+        b = self.scan("\n\n"+doc,".json")
+        self.assertEqual([f["stable_fingerprint"] for f in a],
+                         [f["stable_fingerprint"] for f in b])
+
     def test_python_mcp_pinning(self):
         safe = 'command = ["npx", "-y", "mcp-demo@1.2.3"]\n'
         unsafe = 'command = ["npx", "-y", "mcp-demo"]\n'

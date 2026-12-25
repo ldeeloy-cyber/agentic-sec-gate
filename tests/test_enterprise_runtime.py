@@ -214,4 +214,18 @@ class EnterpriseTests(unittest.TestCase):
         ledger=PostgresLedger("/usr/bin/false",DB)
         with patch.object(ledger,"_query",return_value=True) as q:
             self.assertTrue(ledger.approve("a"*64,"spire-finance",P))
-            self.assertTrue(q.call_args.args[0].startswith("SELECT agentic.approve("))
+            self.assertTrue(q.call_args.args[0].startswith("SELECT agentic.approve_guarded("))
+
+    def test_claim_uses_guarded_schema_without_legacy_fallback(self):
+        from unittest.mock import patch
+        ledger=PostgresLedger("/usr/bin/false",DB)
+        with patch.object(ledger,"_query",side_effect=GateError("guarded schema unavailable")) as q:
+            with self.assertRaises(GateError):
+                ledger.claim("a"*64,"spire-finance",P,"b"*64)
+            q.assert_called_once()
+            self.assertTrue(q.call_args.args[0].startswith("SELECT agentic.claim_guarded("))
+
+    def test_denied_shared_admission_never_completes(self):
+        self.l.claim.return_value=False
+        self.assertEqual(self.g.dispatch(R,"b"*64),{"status":"DENY","reason":"grant_unavailable"})
+        self.l.complete.assert_not_called()

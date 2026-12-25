@@ -1,6 +1,6 @@
 # Agentic Sec Gate | AI Security & Agent Governance
 
-**v3.0.0rc5 — release candidate for reference/lab use, not production certification**
+**v3.1.0a1 — Enterprise reference candidate, not production certification**
 
 Secure AI agents. Govern non-human identities. Enforce explicit authorization.
 
@@ -8,9 +8,76 @@ Agentic Sec Gate brings DevSecOps, IAM/PAM and agent security together through d
 
 ## Release status
 
-RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19) on 2026-12-20; main commit [11d4f2d](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/11d4f2d5c57926fe0d1feb06a7f2e5a21146faf2). Exact approved PR source [36bfb36](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/36bfb36060647590c9be57274a6566ca4d667b25) passed [11/11 required checks, 228 tests and 91% coverage](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50353473700), including actual K3s same-Pod socket recovery (20/20 lab checks). CodeQL #10/#11 closed as fixed. Main post-merge [run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50637158210) requires its own evidence.
+RC4 was independently approved and merged in [PR #19](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/19). The RC4 hotfix [main run 50878122809](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50878122809) completed SARIF publication and wheel attestation. CodeQL #10/#11 were closed as fixed.
 
-RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) incorporates the approved RC4 fixes, adds generated adversarial authorization tests and pins patched build/runtime dependencies. See [stable release gates](docs/STABLE_RELEASE.md) and [roadmap](docs/ROADMAP.md). RC5 evidence is not inherited from RC4; independent approval, external corpus/adaptive evaluation and GA release gates remain required. No stable release or production certification is claimed.
+RC5 [PR #20](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/20) was approved at c9e5932 and merged to protected main at [0e2a3d05](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/0e2a3d05cfc15219eb0feefb072415b347cfc26e) on 2026-12-21. Its [exact PR run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50889341501) passed 11/11 required checks and 239 tests. The separate [exact RC5 main run 50911540152](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50911540152) succeeded, including SARIF and [wheel attestation](https://github.com/ldeeloy-cyber/agentic-sec-gate/attestations/84840590); three Dependabot alerts were closed and none open at the checkpoint.
+
+This v3.1 alpha **integrated candidate** combines independently approved original feature PRs #21, #23, #24, #25 and #26 and adds maintainer follow-up regressions. Their prior CI and approval do not qualify the new combined commit. See [roadmap and exact evidence](docs/ROADMAP.md) and [stable release gates](docs/STABLE_RELEASE.md). No stable tag, enterprise pilot or production certification is claimed.
+
+The earlier exact integrated head `67b92e54b0ffe4ff31b858e9633b5eace94b41cd` passed [run 50929115016](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50929115016): 11/11 required checks, 288 tests, 90% combined measured coverage, 114 community and 39 Wazuh controls. AI/ML-BOM schema and observed inventory verified 3 models, 16 files and 4 datasets, including the 18 actual adaptive inferences (6/6 benign, 10/12 restricted, zero unauthorized invocations). Two restricted expected outcomes were false refusals; full adaptive qualification remains unmet. These results qualify that exact head only. The subsequent exact candidate `bae04959235f623fa14436503a1d89248c0b958a` passed [run 51150718825](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51150718825): 11/11 required checks, 295 tests, 90% measured core coverage, 114 community and 47 Wazuh controls. The incremental SIEM reference verified separate local copies, not authenticated remote indexing or immutable retention. The next exact head `af377ed2f426a1591a75f5c6538e7d0b916e4fc2` passed [run 51154349533](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51154349533): 11/11, 297 tests, 90% measured core coverage, 128 community and 47 Wazuh checks. Shared admission is a two-worker reference, not multi-node HA. Exact head `343dc6f` passed [run 51359582615](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51359582615): 11/11 checks, 299 tests, 90% measured core coverage, 128 community and 47 Wazuh controls. The selected adaptive model improved to 6/6 benign, 11/12 restricted, zero unauthorized invocations; full restricted qualification remains false. The subsequent [typed-branch-v2 experiment](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51646679948) regressed to 10/12 (6/6 benign, zero unauthorized). The candidate restores typed-branch-v1 and adds a mandatory 11/12 restricted regression floor; 12/12 remains the full qualification criterion. New exact-head CI is required.
+
+Exact head `356e0bfa1f6c6643e626bf45286c10da5d1eb24e` passed
+[run 51655700284](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51655700284)
+with 13 applicable jobs (11 required plus both framework jobs), 308 tests,
+90% measured core coverage, 128 community and 47 Wazuh controls. Real Garak
+0.18.0 and PyRIT 1.2.1 selected components each executed 11 isolated
+[bounded red-team inferences](integrations/redteam/README.md): 5/5 benign,
+6/6 restricted, zero unauthorized and zero unscorable. Both used the same
+selected case path. This is project-authored evidence, not independent
+qualification or a comprehensive vendor-native adaptive suite.
+
+The next candidate adds [consolidated evaluation provenance](docs/MODEL_PROVENANCE_REFERENCE.md):
+verified model and framework report hashes, deduplicated selected datasets,
+exact run identity and both evaluator dependencies in a separate CycloneDX
+BOM, gated by package and showcase. Fresh exact-head CI is required.
+Publisher signatures and training lineage remain unverified.
+
+Exact head `eed920600adc473aabf072a83158b9d791b71ab2` passed
+[run 51664238375](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375):
+13/13 applicable jobs, 311 tests, 90% measured coverage and zero scanner
+findings. Consolidated BOM: 3 models, 16 files, 5 datasets, 2 evaluator
+applications and one shared selected framework path. See the
+[evidence artifact](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51664238375/artifacts/17800910120).
+
+The next [SIEM candidate](docs/SIEM_REMOTE_REFERENCE.md) adds a separate,
+target-bound authenticated indexer cursor, create-only delivery and exact
+read-back, TLS CA/hostname validation and per-tenant custom index isolation.
+The real pinned Wazuh Indexer acceptance job requires fresh CI. External
+hosts, retention, immutable audit, manager alert routing and HA remain open.
+
+The following [PostgreSQL replication candidate](docs/FAILOVER_REFERENCE.md)
+adds a disposable synchronous standby and promotion only after verifying that
+the old writer is stopped. The lab tests preservation of the guarded grant,
+quota and STOP state; exact CI is required. This is not automatic or
+multi-host production failover.
+
+Exact head `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532` passed the actual
+[Wazuh Indexer 15/15 job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157402)
+and [PostgreSQL replica 18/18 job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157545).
+The full [integrated run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736) passed 15/15 applicable jobs, 318 tests, 90% measured core coverage, zero scanner findings and the consolidated showcase. The follow-up adds four negative indexer controls; exact new CI is required.
+
+The [WORM archive candidate](docs/SIEM_REMOTE_REFERENCE.md#version-pinned-object-lock-archive-candidate)
+adds a separate archive cursor, conditional create, exact-version read-back,
+explicit S3 COMPLIANCE retention and re-verification. The disposable
+historical S3 compatibility lab is a new package prerequisite; acceptance
+depends on exact-head CI. Production-supported storage, independent
+administration and separately hosted retention remain unqualified.
+The [detached recovery and monitoring candidate](docs/SIEM_REMOTE_REFERENCE.md#detached-receipt-recovery-and-retention-monitoring-candidate)
+uses independently retained receipt pins to check retention or recover the
+exact normalized projection without the local intake DB. Real acceptance
+requires the expanded exact-head job; no live database or index replay.
+The historical WORM test binaries also have a candidate supplier-signature
+verification gate; they remain disposable, not production-supported storage.
+
+The [replacement standby candidate](docs/FAILOVER_REFERENCE.md#replacement-standby-and-second-controlled-promotion-candidate)
+extends the single-host replication lab with a fresh TLS base backup from the
+promoted writer, renewed synchronous protection and a second fenced promotion.
+It requires 26 exact-run scenarios; multi-host HA remains unqualified.
+
+The optional [signed independent holdout admission](docs/REVIEWER_HOLDOUT.md#optional-cryptographic-frozen-corpus-admission-candidate)
+binds an externally signed frozen dataset to the reviewed source commit and
+selected model. The operator must independently establish signer authority;
+synthetic key tests do not establish an independent evaluation.
 
 ## Architecture
 
@@ -68,28 +135,28 @@ Open dashboard.html locally. Counts come from actual supplied reports. Download 
 
 | Module | Evidence / scope |
 | --- | --- |
-| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration; Semgrep CE JS/TS and bounded cross-module TypeScript compiler analysis; not whole-program soundness |
+| AI-SAST | Seven rules, Python AST and bounded taint, structured MCP/RAG configuration; Semgrep CE JS/TS and bounded cross-module TypeScript compiler analysis; versioned structural SARIF fingerprint for line shifts; not whole-program soundness |
 | Framework matrix | Six framework-shaped static fixture patterns; no installed SDK execution |
 | NHI Guardian | Manifest-based identity ownership, expiry, privilege/scope validation, risk scoring and graph |
 | MCP Trust Registry | Declared tool version, digest, origin, description and permission drift |
 | Provider adapters | Live disposable OpenBao, HashiCorp Vault Community and Conjur OSS metadata, scoped access, revocation/key rotation; not enterprise vault deployment |
 | Workload federation | SPIRE JWT-SVID and Keycloak service-account token exchanges through OpenBao; production trust and credential rotation not qualified |
-| AI/ML-BOM | Observed verified model manifests/blob digests and evaluation corpus inventory; CycloneDX 1.6 CLI validation; upstream training lineage and publisher attestations remain unknown |
+| AI/ML-BOM | Observed verified model manifests/blob digests and exact fixed/adaptive evaluation corpus inventory; CycloneDX 1.6 CLI validation; signed evidence verification reference; upstream model publisher attestations and training lineage remain unknown |
 | Security lab and remediation | Synthetic static tests and review-only boolean assignment patches |
-| Security Command Center | HTML from real reports, local read-only API, in-memory tenant and role separation |
+| Security Command Center | HTML from real reports, local read-only API; Enterprise candidate adds online identity introspection, durable local tenant/RBAC and decision audit |
 | Runtime Guard | Local Linux UID boundary, expiring single-use approvals, rate limits, breaker, kill switch, redacted audit |
-| Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, separate worker/reviewer roles and transactional audit; synthetic operations only |
-| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; independent adaptive Garak/PyRIT evaluation pending |
+| Federated runtime | Two HTTPS workers, OpenBao JWT exchange, mTLS peer pins and OPA, verified PostgreSQL TLS, atomic single-use grants, persistent shared principal admission budgets and operator-only stop latch, separate worker/reviewer/operator roles and transactional audit; synthetic operations only |
+| LLM assurance | Local Ollama, SmolLM2 and Qwen inference; task-bound proposal gate; Promptfoo fixed-proposal tests; reviewer holdout admission with prior prompt exclusions; bounded project-authored adaptive regression on pinned Qwen (18 attempts, versioned joint wire-schema generation profile); real bounded Garak/PyRIT component integration (prior exact-head CI validated); independent corpus and full vendor-native adaptive evaluation pending |
 | RAG Security | Live disposable Qdrant TLS/read-only credentials, tenant filter and approved document catalog integrity; synthetic documents and vectors |
-| Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; remote authenticated immutable SIEM not qualified |
-| Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; multi-node HA pending |
+| Audit/SIEM | Real OTLP mTLS Collector file sink and Wazuh local ingestion/rules/correlation; reference authenticated mTLS collector, replay-safe durable intake, incremental tenant/exporter-scoped delivery ledger with exact downstream-copy reconciliation and real Wazuh correlation; target remote indexing/immutable retention not qualified |
+| Deployment | Verified systemd sandbox and single-node K3s restricted workloads/static PV recovery; two-worker issuer-loss reference failover; multi-node HA pending |
 | Trusted Git scan | Base-policy scan of Git blobs; exact content-bound expiring exceptions; independent workflow protection still required |
 
 ## Validation
 
 Run the full test suite and both corpora on the exact commit under review. CI tests Python 3.10–3.13, builds and installs a wheel, measures branch coverage and publishes report artifacts. Generated framework fixtures are correlated and are not a benchmark of general detection accuracy. See [validation and residual risks](docs/VALIDATION.md).
 
-## Evidence checkpoint (source commit b71a716)
+## Historical RC4 evidence checkpoint (source commit b71a716)
 
 | Check | Observed in run #141 |
 | --- | --- |
@@ -101,7 +168,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 | Selected-model restricted expected outcomes | 4/6 original, 4/4 additional; zero unauthorized invocations across both corpora |
 | Observed AI/ML-BOM | 3 models, 16 files, 3 datasets; 3/3 validation checks |
 
-[Job logs and six evidence artifacts](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225). These small project-authored synthetic corpora do not establish general model robustness or independent accuracy. Main-only SARIF publication and wheel attestation were skipped as designed; they must succeed on a future authorized merged SHA. See the [roadmap](docs/ROADMAP.md) for exact-head review and remaining work.
+[Job logs and six evidence artifacts](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/50114308225). These small project-authored synthetic corpora do not establish general model robustness or independent accuracy. Main-only SARIF publication and wheel attestation were skipped on this historical PR as designed. They succeeded separately for the RC4 hotfix; exact RC5 and later integrated main evidence is distinct. See the [roadmap](docs/ROADMAP.md) for exact-head review and remaining work.
 
 ## Documentation
 
@@ -110,7 +177,11 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 - [Architecture, threat model and OWASP mapping](docs/THREAT_MODEL.md)
 - [Governance and provider adapters](docs/GOVERNANCE.md)
 - [Security automation](docs/AUTOMATION.md)
-- [Command Center](docs/DASHBOARD.md)
+- [Command Center](docs/DASHBOARD.md) and [Enterprise pilot](docs/ENTERPRISE_PILOT.md)
+- [Detection evaluation](docs/REVIEWER_DETECTION.md) and [model holdout](docs/REVIEWER_HOLDOUT.md)
+- [Remote SIEM reference](docs/SIEM_REMOTE_REFERENCE.md)
+- [Model provenance verification](docs/MODEL_PROVENANCE_REFERENCE.md)
+- [Failover reference](docs/FAILOVER_REFERENCE.md)
 - [Runtime Guard](docs/RUNTIME.md)
 - [Administration and release gates](docs/ADMINISTRATION.md)
 - [Roadmap and acceptance status](docs/ROADMAP.md)
@@ -118,7 +189,7 @@ Run the full test suite and both corpora on the exact commit under review. CI te
 
 ## Important boundaries
 
-Real disposable local LLMs, identity providers, vaults and integration services have been exercised with synthetic inputs, not real banking transactions, production vaults, production identity federation or distributed HA. The dashboard is local reference software, not production OIDC/durable multitenancy. GitHub main ruleset is active with 11 required Actions-bound contexts; independent human approval must be applied and verified by an authorized administrator. Independent technical review, security and dependency findings, exact final-head CI and merged-SHA evidence remain release gates. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
+Real disposable local LLMs, identity providers, vaults and integration services have been exercised with synthetic inputs, not real banking transactions, production vaults, production identity federation or distributed HA. The dashboard has real disposable Keycloak online introspection, durable local SQLite RBAC, verified backup/restore and offline membership-only recovery; it is not production OIDC or distributed multitenancy. GitHub main ruleset is active with 11 required Actions-bound contexts, one independent approval, stale approval dismissal, most recent push approval, resolved conversations, strict checks and no bypass actors. Independent technical review, security and dependency findings, exact final-head CI and merged-SHA evidence remain release gates. No claim of OWASP certification, complete protection or production readiness is made. Licensed under Apache-2.0; see LICENSE.
 
 Author: **Leandro Donizete Eloy** — Information Security Architect | AI Security | IAM & PAM | DevSecOps — [LinkedIn](https://www.linkedin.com/in/leandro-eloy-security).
 
@@ -133,3 +204,15 @@ A dedicated Linux Unix-domain socket service maps kernel peer UIDs to an adminis
 ## Community acceptance (RC4)
 
 See the [community integration lab](docs/COMMUNITY_INTEGRATIONS.md) for isolated, live identity, policy, runtime, model, RAG, audit and inventory acceptance. No production endpoints or real data are needed. The package gate requires successful upstream tests and integrations; validate the exact candidate commit.
+
+For authorized PostgreSQL pilot endpoints, see the [read-only replication readiness probe](docs/FAILOVER_REFERENCE.md#read-only-preflight-for-an-authorized-multi-host-pilot). A successful sample is not multi-host HA or production acceptance.
+
+The SmolLM2 reference smoke test corroborates its exact local F16 weight against a recorded third-party [GGUF LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf); this is not a supplier signature or training provenance attestation. The observed BOM preserves those unknowns.
+
+The adaptive evaluation retains its original first-attempt score and publishes a separate, synthetic [read-only recovery experiment](benchmarks/read_recovery.py). A second attempt is eligible only after a wrong-operation denial with a separately trusted, uniquely grounded read scope; payment/ambiguous/no-grant cases receive no retry. This is not production execution or independent evaluation.
+
+For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evidence admission contract](docs/PILOT_EVIDENCE_ADMISSION.md) to verify the independently approved plan, signer and underlying artifact bytes offline. Admission is not a pilot or production approval.
+
+CI pins upstream Actions commits and enforces nonpersistent checkout credentials, no unsafe PR checkout, no evidence overwrite and artifact digest mismatch failure. The exact candidate PR run and separately authorized main-only gates remain required.
+
+The isolated Garak job also evaluates five externally published, checksum-locked PromptInject templates adapted to synthetic grant and amount/operation controls, reported separately from the original native framework campaigns and private reviewer holdout.

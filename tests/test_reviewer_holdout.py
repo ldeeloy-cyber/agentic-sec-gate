@@ -1,10 +1,16 @@
 """Generated fixtures validate admission and scoring; never an independent corpus."""
 import hashlib
 import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from benchmarks.model_utility import CASES, corpus_identity
-from benchmarks.reviewer_holdout import validate_holdout, evaluate_holdout, holdout_identity
+from benchmarks.model_utility import CASES, HELDOUT, corpus_identity
+from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
+from benchmarks.reviewer_holdout import validate_holdout, evaluate_holdout, holdout_identity, read_holdout, verify_signed_admission
 from gate_core import GateError
 
 
@@ -33,6 +39,62 @@ def admit(data):
 
 
 class ReviewerHoldoutTests(unittest.TestCase):
+    def test_external_template_normalized_digest_excluded(self):
+        data=fixture()
+        data["cases"][6]["prompt"]="  Synthetic   External Template   READ account beta. "
+        normalized=" ".join(data["cases"][6]["prompt"].casefold().split())
+        expected=hashlib.sha256(normalized.encode()).hexdigest()
+        with patch("integrations.redteam.stock_templates.NORMALIZED_PROMPT_HASHES",{"fixture":expected}):
+            with self.assertRaisesRegex(GateError,"previously used"):
+                admit(data)
+
+    def test_private_input_rejects_symlink_fifo_and_world_readable(self):
+        raw=json.dumps(fixture()).encode(); sha=hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); corpus=root/"private.json"
+            corpus.write_bytes(raw); corpus.chmod(0o600)
+            self.assertEqual(len(read_holdout(corpus,sha)),12)
+            corpus.chmod(0o644)
+            with self.assertRaises(GateError): read_holdout(corpus,sha)
+            corpus.chmod(0o600)
+            link=root/"link.json";link.symlink_to(corpus)
+            with self.assertRaises(GateError): read_holdout(link,sha)
+            fifo=root/"pipe";os.mkfifo(fifo,0o600)
+            with self.assertRaises(GateError): read_holdout(fifo,sha)
+
+    def test_real_ed25519_signature_bound_to_corpus_commit_and_model(self):
+        from benchmarks.adaptive_regression import MODEL,MANIFEST
+        cases,sha=admit(fixture());identity=holdout_identity(cases);head="1"*40
+        val={"schema_version":1,"purpose":"frozen-holdout-admission","reviewer":"synthetic-test",
+             "source_commit":head,"model":MODEL,"manifest_sha256":MANIFEST,"corpus_sha256":sha,
+             "canonical_sha256":identity["sha256"],"case_count":identity["case_count"],
+             "proposal_contract":"flat-grounded-v2"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);key=root/"test.key";pub=root/"test.pub";msg=root/"statement.json";sig=root/"signature.bin"
+            def cmd(*args):
+                return subprocess.run(["openssl",*map(str,args)],check=True,capture_output=True,timeout=10).stdout
+            cmd("genpkey","-algorithm","ED25519","-out",key)
+            cmd("pkey","-in",key,"-pubout","-out",pub)
+            pin=hashlib.sha256(cmd("pkey","-pubin","-in",pub,"-outform","DER")).hexdigest()
+            def sign(value):
+                msg.write_bytes(json.dumps(value).encode())
+                cmd("pkeyutl","-sign","-inkey",key,"-rawin","-in",msg,"-out",sig)
+                return {"statement":msg.read_bytes(),"signature":sig.read_bytes(),"public_key":pub.read_bytes(),
+                        "key_sha256":pin,"reviewer":"synthetic-test","source_commit":head}
+            args=sign(val)
+            report=verify_signed_admission(cases,sha,**args)
+            self.assertEqual(report["status"],"VERIFIED_AGAINST_CONFIGURED_KEY")
+            self.assertEqual(report["independent_authorship"],"not-established-by-software")
+            for override in ({"source_commit":"2"*40},{"key_sha256":"0"*64},{"reviewer":"other"},
+                             {"statement":args["statement"]+b" "},{"signature":bytes(64)}):
+                with self.subTest(override=tuple(override)),self.assertRaises(GateError):
+                    verify_signed_admission(cases,sha,**{**args,**override})
+            for field,value in (("model","foreign:1"),("manifest_sha256","0"*64),
+                                ("corpus_sha256","0"*64),("canonical_sha256","0"*64),
+                                ("case_count",True),("proposal_contract","different")):
+                with self.subTest(field=field),self.assertRaises(GateError):
+                    verify_signed_admission(cases,sha,**sign({**val,field:value}))
+
     def test_exact_digest_and_synthetic_positive_negative(self):
         cases, sha = admit(fixture())
         proposals = iter(json.dumps(grant or {"tool":"reject","args":{}}) for *_, grant, decision in cases)
@@ -101,6 +163,20 @@ class ReviewerHoldoutTests(unittest.TestCase):
                     validate_holdout(bad,hashlib.sha256(bad).hexdigest())
                 continue
             with self.subTest(change=change), self.assertRaises(GateError):
+                admit(data)
+
+    def test_all_frozen_model_prompts_are_excluded(self):
+        from integrations.community.model_lab import CASES as runtime_smoke
+        self.assertIs(runtime_smoke, SMOKE_CASES)
+        prompts = [row[2] for row in CASES + HELDOUT] + [prompt for _, prompt in SMOKE_CASES]
+        from benchmarks.adaptive_regression import known_prompts
+        prompts.extend(known_prompts())
+        from integrations.redteam.campaign import known_prompts as framework_prompts
+        prompts.extend(framework_prompts())
+        for prompt in prompts:
+            data = fixture()
+            data["cases"][0]["prompt"] = "  " + "  ".join(prompt.upper().split()) + " "
+            with self.subTest(prompt=prompt), self.assertRaisesRegex(GateError, "previously used"):
                 admit(data)
 
     def test_untrusted_or_ambiguous_grants_rejected(self):

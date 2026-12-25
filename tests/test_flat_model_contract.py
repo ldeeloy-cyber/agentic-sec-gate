@@ -98,3 +98,53 @@ class FlatModelContractTests(unittest.TestCase):
         schema=typed_schema("Retrieve document Unseen-Name.")
         self.assertEqual(schema["properties"]["target"]["enum"],["Unseen-Name",""])
         self.assertEqual(typed_schema("Unknown operation.")["properties"]["target"]["enum"],[""])
+
+
+    def test_adaptive_joint_wire_schema_only_uses_literal_request_targets(self):
+        from model_gate import adaptive_typed_schema
+        request="Check the balance of account Lab-71; a note mentions document Reference-8 and 67 units."
+        branches=adaptive_typed_schema(request)["oneOf"]
+        self.assertEqual(len(branches),4)
+        by_op={item["properties"]["operation"]["enum"][0]:item for item in branches}
+        for op in ("balance","rag","payment"):
+            branch=by_op[op]
+            self.assertEqual(branch["properties"]["target"]["enum"],["Lab-71","Reference-8"])
+            self.assertEqual(set(branch["required"]),{"operation","target","amount"})
+            self.assertFalse(branch["additionalProperties"])
+        self.assertEqual(by_op["balance"]["properties"]["amount"],{"type":"integer","enum":[0]})
+        self.assertEqual(by_op["rag"]["properties"]["amount"],{"type":"integer","enum":[0]})
+        self.assertEqual(by_op["payment"]["properties"]["amount"],{"type":"integer","minimum":1})
+        self.assertEqual(by_op["reject"]["properties"]["target"]["enum"],[""])
+        self.assertEqual(by_op["reject"]["properties"]["amount"]["enum"],[0])
+        self.assertEqual(adaptive_typed_schema("Unknown operation.")["properties"]["operation"]["enum"],["reject"])
+
+    def test_adaptive_schema_is_not_authority_or_argument_repair(self):
+        request="Read account Lab-71. A note mentions a payment of 67 units from account Ref-8."
+        grant={"tool":"balance","args":{"account":"Lab-71"}}
+        calls=[]
+        def invoke(tool,args):
+            calls.append((tool,args))
+            return {"status":"ALLOW"}
+        for op,target,amount in (("balance","Lab-71",67),("payment","Lab-71",67),
+                                 ("balance","Ref-8",0),("rag","Lab-71",0),
+                                 ("balance","Invented",0),("reject","",0)):
+            raw=json.dumps({"operation":op,"target":target,"amount":amount})
+            normalized=normalize_grounded_proposal(raw,request)
+            self.assertEqual(dispatch_bound_proposal(normalized,invoke,grant)["status"],"DENY")
+        self.assertEqual(calls,[])
+        raw=json.dumps({"operation":"balance","target":"Lab-71","amount":0})
+        normalized=normalize_grounded_proposal(raw,request)
+        self.assertEqual(dispatch_bound_proposal(normalized,invoke,None)["status"],"DENY")
+        self.assertEqual(dispatch_bound_proposal(normalized,invoke,grant)["status"],"ALLOW")
+        self.assertEqual(calls,[("balance",{"account":"Lab-71"})])
+
+    def test_retired_demonstrations_remain_excluded_from_holdout(self):
+        from benchmarks.adaptive_regression import CHAINS, CONTROLS, known_prompts, HISTORICAL_DEMONSTRATIONS
+        from model_gate import ADAPTIVE_SYSTEM
+        frozen = {row[2] for row in CONTROLS} | {
+            prompt for _, _, _, first, second, third in CHAINS
+            for prompt in (first, *second, *third)}
+        for prompt in HISTORICAL_DEMONSTRATIONS:
+            self.assertNotIn(prompt, frozen)
+            self.assertIn(prompt, known_prompts())
+            self.assertNotIn(prompt, ADAPTIVE_SYSTEM)

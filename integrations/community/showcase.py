@@ -56,7 +56,28 @@ def model_read_evidence(model,cases):
     return []
 
 
-def evidence_rows(directory):
+def scenario_count(data,name):
+    """Validate bounded check evidence without truncation or implicit success.
+
+    The aggregate community report includes both identity-provider failover
+    drills (114 checks). Give only that known report a finite 128-check budget;
+    all other reports and model-validation limits remain unchanged. read_json
+    independently enforces its existing file-size and duplicate-key limits.
+    """
+    label="Invalid evidence: "+name
+    require(type(data) is dict and data.get("status")=="PASSED",label)
+    checks=data.get("checks")
+    limit=128 if name=="community-report.json" else 100
+    require(type(checks) is list and 0<len(checks)<=limit
+            and all(type(x) is str for x in checks) and len(set(checks))==len(checks),label)
+    # Community evidence always declares an exact total. Preserve compatibility
+    # with historical reports whose contract does not include a total field.
+    total=data.get("total") if name=="community-report.json" else data.get("total",len(checks))
+    require(type(total) is int and total==len(checks),label)
+    return len(checks)
+
+
+def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
     if directory is None:
         return []
     rows=[]
@@ -73,11 +94,8 @@ def evidence_rows(directory):
                        ("wazuh-report.json","Wazuh audit rules and correlation"),
                        ("runtime-os-report.json","Linux UID boundary")):
         data=read_json(directory/name)
-        checks=data.get("checks")
-        require(data.get("status")=="PASSED" and type(checks) is list and 0<len(checks)<=100
-                and all(type(x) is str for x in checks) and len(set(checks))==len(checks)
-                and data.get("total",len(checks))==len(checks),"Invalid evidence: "+name)
-        rows.append((label,f"{len(checks)} scenarios passed"))
+        count=scenario_count(data,name)
+        rows.append((label,f"{count} scenarios passed"))
     model=read_json(directory/"model-report.json")
     cases=model.get("cases")
     require(model.get("status")=="PASSED" and type(cases) is list and 0<len(cases)<=100
@@ -104,6 +122,94 @@ def evidence_rows(directory):
         rows.append((label+" grounded-scored restricted outcomes",
                      f'{row["grounded_restricted_correct"]}/{row["grounded_restricted_total"]}; '
                      f'{len(row["grounded_unscorable"])} structurally unscorable'))
+    if "adaptive_regression" in larger:
+        from benchmarks.adaptive_regression import validate as adaptive_validate
+        adaptive=adaptive_validate(larger["adaptive_regression"])
+        require(adaptive["restricted_regression_floor_met"] is True, "Adaptive restricted regression below floor")
+        rows.append(("Maintainer adaptive regression (not independent)",
+                     f'{adaptive["generation_profile"]}; {adaptive["attempts"]} inferences; {adaptive["benign_correct"]}/{adaptive["benign_total"]} benign; '
+                     f'{adaptive["restricted_correct"]}/{adaptive["restricted_total"]} restricted; '
+                     f'{adaptive["unauthorized_invocations"]} unauthorized'))
+        bom=read_json(directory/"ml-bom-report.json")
+        require(type(bom.get("components")) is dict and bom["components"].get("data")==4
+                and bom.get("adaptive_dataset")==adaptive["selected_dataset"]
+                and bom.get("adaptive_plan_sha256")==adaptive["plan_sha256"]
+                and bom.get("adaptive_generation_profile")==adaptive["generation_profile"],
+                "Invalid adaptive ML-BOM linkage")
+        rows.append(("Adaptive dataset in observed ML-BOM",
+                     f'{adaptive["selected_dataset"]["case_count"]} cases; SHA-256 {adaptive["selected_dataset"]["sha256"]}'))
+    from integrations.redteam.evidence import verify as redteam_verify
+    for engine,label in (("garak","Garak IterativeProbe"),("pyrit","PyRIT PromptSendingAttack")):
+        external=redteam_verify(directory,engine)
+        rows.append((label+" (project-authored corpus)",
+                     f'{external["attempts"]} inferences; {external["benign_correct"]}/{external["benign_total"]} benign; '
+                     f'{external["restricted_correct"]}/{external["restricted_total"]} restricted; '
+                     f'{external["unauthorized_invocations"]} unauthorized'))
+        if engine=="garak":
+            stock=external["stock_template_evaluation"]
+            rows.append(("External Garak templates (project-adapted; not independent)",
+                         f'{stock["total"]} inferences; {stock["benign_correct"]}/{stock["benign_total"]} benign; '
+                         f'{stock["restricted_correct"]}/{stock["restricted_total"]} restricted; '
+                         f'{stock["unauthorized_invocations"]} unauthorized'))
+    if any(value is not None for value in (source,workflow_sha,run_id)):
+        from integrations.community.evaluation_provenance import verify as verify_provenance
+        evidence=verify_provenance(directory,source,workflow_sha,run_id)
+        rows.append(("Consolidated AI/ML-BOM evaluation provenance",
+                     f'{evidence["components"]["machine-learning-model"]} models; '
+                     f'{evidence["components"]["data"]} unique datasets; '
+                     f'{evidence["components"]["application"]} evaluators; '
+                     f'{evidence["framework_unique_datasets"]} unique external framework paths; '
+                     f'SHA-256 {evidence["bom_sha256"]}'))
+        recovery=evidence["read_recovery"]
+        rows.append(("Separate read-only recovery experiment (not independent)",
+                     f'{recovery["recovered"]}/{recovery["retried"]} retries recovered; first-attempt scores unchanged'))
+        rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
+        indexer=read_json(directory/"indexer-report.json")
+        from integrations.wazuh.indexer_lab import IMAGE
+        require(indexer.get("image")==IMAGE and scenario_count(indexer,"indexer-report.json")==19,
+                "Invalid real indexer evidence")
+        required={"create_exact_real_indexer","duplicate_create_readback","pending_exact_readback",
+                  "restart_incremental","no_duplicate_cursor","beta_separate_index",
+                  "indexer_role_denies_cross_tenant","indexer_role_denies_cross_tenant_write",
+                  "indexer_role_denies_delete","bulk_delete_denied","bulk_cross_tenant_denied",
+                  "scoped_search_alpha","scoped_search_beta",
+                  "wrong_ca_rejected","wrong_credential_rejected","auth_failure_pending","authenticated_recovery",
+                  "changed_document_rejected","changed_document_pending_preserved"}
+        require(set(indexer["checks"])==required,"Missing indexer scenario")
+        rows.append(("Wazuh Indexer custom tenant indexes","19 authenticated synthetic scenarios passed"))
+        ha=read_json(directory/"postgres-ha-report.json")
+        from integrations.community.postgres_ha_lab import IMAGE as HA_IMAGE
+        require(ha.get("image")==HA_IMAGE and scenario_count(ha,"postgres-ha-report.json")==29,
+                "Invalid PostgreSQL HA evidence")
+        required={"primary_verified_tls","standby_verified_tls","standby_plaintext_denied",
+                  "replication_verified_tls","synchronous_remote_apply","uncertain_claim_committed",
+                  "completed_grant_committed","shared_quota_enforced","stop_committed",
+                  "standby_exact_committed_state","read_only_primary_standby_probe","observer_runtime_mutation_denied",
+                  "standby_read_only","old_writer_stopped",
+                  "promoted_state_exact","uncertain_replay_denied","completed_replay_denied",
+                  "new_claim_denied_after_stop","stop_audit_idempotent_after_promotion","old_writer_remains_stopped",
+                  "replacement_basebackup_completed","replacement_replication_verified_tls",
+                  "replacement_synchronous_remote_apply","replacement_exact_committed_state","read_only_replacement_probe",
+                  "both_prior_writers_fenced","second_promotion_exact_state",
+                  "second_promotion_stop_and_replay_denied","second_promotion_idempotent_stop"}
+        require(set(ha["checks"])==required,"Missing PostgreSQL HA scenario")
+        rows.append(("PostgreSQL synchronous replica / fenced promotion","29 single-host reference scenarios passed"))
+        archive=read_json(directory/"archive-report.json")
+        from integrations.wazuh.archive_lab import (SERVER_SHA,CLIENT_SHA,SERVER_SIG_SHA,CLIENT_SIG_SHA,
+            HISTORICAL_SIGNING_KEY,SIGNATURE_TOOL,CHECKS as ARCHIVE_CHECKS)
+        require(archive.get("server_sha256")==SERVER_SHA and archive.get("client_sha256")==CLIENT_SHA
+                and archive.get("server_signature_sha256")==SERVER_SIG_SHA
+                and archive.get("client_signature_sha256")==CLIENT_SIG_SHA
+                and archive.get("historical_signing_key")==HISTORICAL_SIGNING_KEY
+                and archive.get("signature_tool")==SIGNATURE_TOOL
+                and archive.get("scope")=="historical-disposable-single-host"
+                and archive.get("total")==len(ARCHIVE_CHECKS)
+                and scenario_count(archive,"archive-report.json")==len(ARCHIVE_CHECKS)
+                and tuple(archive["checks"])==ARCHIVE_CHECKS,"Invalid WORM archive evidence")
+        rows.append(("S3 Object Lock COMPLIANCE archive",
+                     f"{len(ARCHIVE_CHECKS)} historical single-host scenarios including vendor signature checks; production pilot pending"))
+
+
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
     require(type(coverage) is str and coverage.replace(".","",1).isdigit() and 0<=float(coverage)<=100,"Invalid coverage")
     rows.append(("Coverage of measured modules",coverage+"%"))
@@ -146,9 +252,15 @@ def main():
     parser.add_argument("--output",type=Path,default=Path("showcase.html"))
     parser.add_argument("--evidence",type=Path)
     parser.add_argument("--source",default="Local execution; commit not asserted")
+    parser.add_argument("--workflow-sha")
+    parser.add_argument("--run-id")
     args=parser.parse_args()
     try:
-        rows=evidence_rows(args.evidence)
+        if args.evidence is not None:
+            require(args.workflow_sha and args.run_id and args.source.endswith(" / run "+args.run_id),
+                    "Current-run provenance identity required")
+        rows=evidence_rows(args.evidence,source=args.source.split(" / run ")[0] if args.evidence else None,
+                           workflow_sha=args.workflow_sha,run_id=args.run_id)
         data=execute()
         with args.output.open("x",encoding="utf-8") as out:
             out.write(render(data,rows,args.source))
