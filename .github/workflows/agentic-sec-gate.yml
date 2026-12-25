@@ -326,8 +326,42 @@ jobs:
           name: postgres-ha-integration-evidence
           path: postgres-ha-report.json
           if-no-files-found: error
+  worm-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Install isolated hash-locked S3 SDK
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r integrations/wazuh/archive-linux.lock
+          python -m pip check
+      - name: Fetch historical pinned object lock lab binaries (synthetic only)
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -o "$RUNNER_TEMP/minio" https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/mc" https://github.com/minio/mc/releases/download/RELEASE.2025-08-13T08-35-41Z/mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z
+          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/minio" | sha256sum -c -
+          echo "01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891  $RUNNER_TEMP/mc" | sha256sum -c -
+          chmod 0755 "$RUNNER_TEMP/minio" "$RUNNER_TEMP/mc"
+      - name: Validate exact-version COMPLIANCE retention with tenant-scoped credentials
+        run: |
+          python integrations/wazuh/archive_lab.py --server "$RUNNER_TEMP/minio" --mc "$RUNNER_TEMP/mc" > archive-report.json
+          cat archive-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: worm-integration-evidence
+          path: archive-report.json
+          if-no-files-found: error
   package:
-    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security, redteam-integrations, indexer-integration, postgres-ha-integration]
+    needs: [tests, runtime-boundary, trusted-blob-scan, community-integrations, conjur-integration, local-model-security, redteam-integrations, indexer-integration, postgres-ha-integration, worm-integration]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -343,6 +377,7 @@ jobs:
           MODEL_RESULT: ${{ needs.local-model-security.result }}
           REDTEAM_RESULT: ${{ needs.redteam-integrations.result }}
           INDEXER_RESULT: ${{ needs.indexer-integration.result }}
+          WORM_RESULT: ${{ needs.worm-integration.result }}
           POSTGRES_HA_RESULT: ${{ needs.postgres-ha-integration.result }}
         run: |
           set -eu
@@ -354,6 +389,7 @@ jobs:
           test "$REDTEAM_RESULT" = success
           test "$INDEXER_RESULT" = success
           test "$POSTGRES_HA_RESULT" = success
+          test "$WORM_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$TRUSTED_RESULT" = success
           fi

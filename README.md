@@ -56,6 +56,13 @@ Exact head `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532` passed the actual
 and [PostgreSQL replica 18/18 job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/job/159707157545).
 The full [integrated run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736) passed 15/15 applicable jobs, 318 tests, 90% measured core coverage, zero scanner findings and the consolidated showcase. The follow-up adds four negative indexer controls; exact new CI is required.
 
+The [WORM archive candidate](docs/SIEM_REMOTE_REFERENCE.md#version-pinned-object-lock-archive-candidate)
+adds a separate archive cursor, conditional create, exact-version read-back,
+explicit S3 COMPLIANCE retention and re-verification. The disposable
+historical S3 compatibility lab is a new package prerequisite; acceptance
+depends on exact-head CI. Production-supported storage, independent
+administration and separately hosted retention remain unqualified.
+
 ## Architecture
 
 ```mermaid

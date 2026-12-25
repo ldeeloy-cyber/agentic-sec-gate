@@ -1,0 +1,260 @@
+"""Version-pinned S3 COMPLIANCE archive of committed SIEM projections.
+
+The WORM cursor is independent of the indexer and offline-copy cursors.
+The object store and its administrative/physical trust boundary are external.
+"""
+import argparse
+from contextlib import closing
+import base64
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from time import time
+from urllib.parse import urlsplit
+
+from integrations.wazuh.delivery import digest, manifest, read_copy
+from integrations.wazuh.remote_ingest import (
+    Store, IntakeError, MAX_BODY, MAX_STORED, HEX64, canonical, decode, label, require,
+)
+
+MAX_BATCH = 100
+MAX_OBJECT = MAX_BODY + 4096
+FIELDS = ("batch_id", "first_seq", "last_seq", "event_count", "sha256")
+
+
+def bucket_name(tenant):
+    return "agentic-archive-" + digest(label(tenant).encode("ascii"))[:32]
+
+
+def object_key(exporter, batch_id):
+    require(type(batch_id) is str and HEX64.fullmatch(batch_id), "Invalid batch ID")
+    return "exporters/" + digest(label(exporter).encode("ascii")) + "/" + batch_id + ".json"
+
+
+def utc(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc)
+
+
+def version_id(value):
+    require(type(value) is str and 1 <= len(value) <= 1024 and value != "null"
+            and all(33 <= ord(c) <= 126 for c in value), "Missing object version")
+    return value
+
+
+def s3_client(endpoint, ca, credentials):
+    from botocore.session import Session
+    from botocore.config import Config
+    return Session().create_client(
+        "s3", region_name="us-east-1", endpoint_url=endpoint, verify=str(ca),
+        aws_access_key_id=credentials["access_key"], aws_secret_access_key=credentials["secret_key"],
+        config=Config(signature_version="s3v4", s3={"addressing_style":"path"},
+                      connect_timeout=3, read_timeout=5, proxies={},
+                      retries={"total_max_attempts":1, "mode":"standard"},
+                      request_checksum_calculation="when_required",
+                      response_checksum_validation="when_required"))
+
+
+class Archive:
+    def __init__(self, endpoint, tenant, ca, credential_file, days=30):
+        p = urlsplit(endpoint)
+        require(p.scheme == "https" and p.hostname and p.port is not None
+                and p.username is None and p.password is None and p.path in ("", "/")
+                and not p.query and not p.fragment and endpoint.isascii()
+                and all(33 <= ord(c) <= 126 for c in endpoint), "Configured HTTPS origin required")
+        require(type(days) is int and 1 <= days <= 3650, "Invalid retention days")
+        ca = Path(ca)
+        require(ca.is_file() and not ca.is_symlink() and 0 < ca.stat().st_size <= 131072,
+                "Invalid archive CA")
+        auth = decode(read_copy(credential_file))
+        require(type(auth) is dict and set(auth) == {"access_key","secret_key"}
+                and all(type(v) is str and 3 <= len(v) <= 256
+                        and all(33 <= ord(c) <= 126 for c in v) for v in auth.values()),
+                "Invalid archive credential")
+        self.tenant, self.bucket, self.days = label(tenant), bucket_name(tenant), days
+        self.target = digest(canonical({"origin":endpoint.rstrip("/"), "bucket":self.bucket,
+                                        "ca_sha256":digest(ca.read_bytes()), "days":days}))
+        self.client = s3_client(endpoint.rstrip("/"), ca, auth)
+
+    def check_bucket(self):
+        v = self.client.get_bucket_versioning(Bucket=self.bucket)
+        lock = self.client.get_object_lock_configuration(Bucket=self.bucket).get("ObjectLockConfiguration", {})
+        require(v.get("Status") == "Enabled" and lock.get("ObjectLockEnabled") == "Enabled",
+                "Object versioning/lock not enabled")
+
+    def put(self, key, raw, until):
+        from botocore.exceptions import ClientError
+        self.check_bucket()
+        require(until > time(), "Pending retention expired; operator intervention required")
+        args = {"Bucket":self.bucket, "Key":key}
+        try:
+            result = self.client.put_object(
+                **args, Body=raw, ContentType="application/json",
+                ContentMD5=base64.b64encode(hashlib.md5(raw, usedforsecurity=False).digest()).decode("ascii"),
+                Metadata={"sha256":digest(raw)}, IfNoneMatch="*",
+                ObjectLockMode="COMPLIANCE", ObjectLockRetainUntilDate=utc(until))
+        except ClientError as exc:
+            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 412:
+                raise
+            # A lost ACK may leave a committed object. Pin the observed version;
+            # never replace an unexpected object or accept a mismatched body.
+            result = self.client.head_object(**args)
+        return self.verify(key, raw, until, version_id(result.get("VersionId")))
+
+    def verify(self, key, raw, until, version):
+        self.check_bucket()
+        args = {"Bucket":self.bucket,"Key":key,"VersionId":version_id(version)}
+        result = self.client.get_object(**args)
+        with result["Body"] as body:
+            observed = body.read(MAX_OBJECT + 1)
+        require(result.get("VersionId") == version and result.get("ContentLength") == len(raw)
+                and observed == raw and result.get("Metadata",{}).get("sha256") == digest(raw),
+                "Archive exact-version read-back mismatch")
+        retention = self.client.get_object_retention(**args).get("Retention",{})
+        observed_until = retention.get("RetainUntilDate")
+        require(retention.get("Mode") == "COMPLIANCE" and isinstance(observed_until,datetime)
+                and observed_until.tzinfo is not None and observed_until >= utc(until)
+                and observed_until.timestamp() > time(), "Archive retention not verified")
+        return {"version_id":version,"object_sha256":digest(raw),
+                "retain_until":int(observed_until.timestamp())}
+
+
+class ArchiveDelivery:
+    def __init__(self, state):
+        self.store = Store(state)
+        with closing(self.store.connect()) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS archive_deliveries(
+                target TEXT NOT NULL, tenant TEXT NOT NULL, exporter TEXT NOT NULL,
+                batch_id TEXT NOT NULL, first_seq INTEGER NOT NULL, last_seq INTEGER NOT NULL,
+                event_count INTEGER NOT NULL, sha256 TEXT NOT NULL, requested_until INTEGER NOT NULL,
+                version_id TEXT, object_sha256 TEXT, retain_until INTEGER, receipt_sha256 TEXT,
+                PRIMARY KEY(target,tenant,exporter,batch_id),
+                CHECK(first_seq > 0 AND last_seq >= first_seq AND event_count > 0),
+                CHECK((receipt_sha256 IS NULL AND version_id IS NULL AND object_sha256 IS NULL AND retain_until IS NULL)
+                   OR (receipt_sha256 IS NOT NULL AND version_id IS NOT NULL AND object_sha256 IS NOT NULL
+                       AND retain_until >= requested_until)))""")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS archive_pending_scope ON
+                archive_deliveries(target,tenant,exporter) WHERE receipt_sha256 IS NULL""")
+
+    @staticmethod
+    def scope(client, exporter):
+        require(type(client.target) is str and HEX64.fullmatch(client.target)
+                and client.bucket == bucket_name(client.tenant) and type(client.days) is int
+                and 1 <= client.days <= 3650, "Invalid archive scope")
+        return client.target, label(client.tenant), label(exporter)
+
+    @staticmethod
+    def payload(db, scope, record):
+        rows = db.execute("""SELECT seq,event_id,body FROM records WHERE tenant=? AND exporter=?
+            AND seq BETWEEN ? AND ? ORDER BY seq LIMIT ?""", (*scope[1:],record[1],record[2],MAX_BATCH+1)).fetchall()
+        require(1 <= len(rows) <= MAX_BATCH, "Invalid archive batch")
+        batch, raw = manifest(*scope[1:], rows)
+        require(tuple(batch[k] for k in FIELDS) == tuple(record[:5]), "Archive pending batch mismatch")
+        payload = canonical({"manifest":batch,"events":[decode(line) for line in raw.splitlines()]})
+        require(len(payload) <= MAX_OBJECT, "Archive object budget")
+        return batch, payload
+
+    @staticmethod
+    def receipt(client, batch, raw, until, observed):
+        require(type(observed) is dict and set(observed) == {"version_id","object_sha256","retain_until"}
+                and observed["object_sha256"] == digest(raw)
+                and type(observed["retain_until"]) is int and observed["retain_until"] >= until
+                and observed["retain_until"] > time(), "Invalid archive receipt")
+        version_id(observed["version_id"])
+        # Bind the durable minimum, not observed expiry (an authorized extension is valid).
+        return digest(canonical({"target":client.target,"bucket":client.bucket,"batch":batch,
+                                 "version_id":observed["version_id"],"object_sha256":digest(raw),
+                                 "requested_until":until}))
+
+    def deliver(self, client, exporter, limit=MAX_BATCH):
+        scope = self.scope(client, exporter)
+        require(type(limit) is int and 1 <= limit <= MAX_BATCH, "Invalid archive batch limit")
+        db = self.store.connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            record = db.execute("""SELECT batch_id,first_seq,last_seq,event_count,sha256,requested_until
+                FROM archive_deliveries WHERE target=? AND tenant=? AND exporter=? AND receipt_sha256 IS NULL""",scope).fetchone()
+            if record is None:
+                last = db.execute("""SELECT COALESCE(MAX(last_seq),0) FROM archive_deliveries
+                    WHERE target=? AND tenant=? AND exporter=? AND receipt_sha256 IS NOT NULL""",scope).fetchone()[0]
+                rows = db.execute("""SELECT seq,event_id,body FROM records WHERE tenant=? AND exporter=?
+                    AND seq>? ORDER BY seq LIMIT ?""",(*scope[1:],last,limit)).fetchall()
+                if not rows:
+                    db.commit()
+                    return {"status":"UP_TO_DATE","target":client.target}
+                batch,_ = manifest(*scope[1:],rows)
+                record = (*[batch[k] for k in FIELDS],int(time())+client.days*86400)
+                require(db.execute("SELECT count(*) FROM archive_deliveries").fetchone()[0] < MAX_STORED,
+                        "Archive ledger budget")
+                db.execute("""INSERT INTO archive_deliveries
+                    (target,tenant,exporter,batch_id,first_seq,last_seq,event_count,sha256,requested_until)
+                    VALUES(?,?,?,?,?,?,?,?,?)""",scope+record)
+            batch, raw = self.payload(db,scope,record)
+            db.commit()
+        finally:
+            db.close()
+        observed = client.put(object_key(exporter,record[0]),raw,record[5])
+        receipt = self.receipt(client,batch,raw,record[5],observed)
+        db = self.store.connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            saved = db.execute("""SELECT version_id,object_sha256,retain_until,receipt_sha256 FROM archive_deliveries
+                WHERE target=? AND tenant=? AND exporter=? AND batch_id=? AND first_seq=? AND last_seq=?
+                AND event_count=? AND sha256=? AND requested_until=?""",scope+record).fetchone()
+            require(saved is not None and (saved[3] is None or
+                    (saved[0]==observed["version_id"] and saved[1]==observed["object_sha256"] and saved[3]==receipt)),
+                    "Archive receipt ledger mismatch")
+            db.execute("""UPDATE archive_deliveries SET version_id=?,object_sha256=?,retain_until=?,receipt_sha256=?
+                WHERE target=? AND tenant=? AND exporter=? AND batch_id=? AND receipt_sha256 IS NULL""",
+                (observed["version_id"],observed["object_sha256"],observed["retain_until"],receipt,*scope,record[0]))
+            db.commit()
+        finally:
+            db.close()
+        return {"status":"WORM_VERSION_VERIFIED",**batch,"target":client.target,"bucket":client.bucket,
+                **observed,"receipt_sha256":receipt}
+
+    def verify(self, client, exporter, batch_id):
+        scope = self.scope(client,exporter)
+        key = object_key(exporter,batch_id)
+        db = self.store.connect()
+        try:
+            record = db.execute("""SELECT batch_id,first_seq,last_seq,event_count,sha256,requested_until,
+                version_id,object_sha256,retain_until,receipt_sha256 FROM archive_deliveries
+                WHERE target=? AND tenant=? AND exporter=? AND batch_id=? AND receipt_sha256 IS NOT NULL""",
+                (*scope,batch_id)).fetchone()
+            require(record is not None, "Unknown verified archive batch")
+            batch,raw = self.payload(db,scope,record)
+        finally:
+            db.close()
+        observed = client.verify(key,raw,record[5],record[6])
+        require(observed["version_id"]==record[6] and observed["object_sha256"]==record[7]
+                and observed["retain_until"]>=record[8]
+                and self.receipt(client,batch,raw,record[5],observed)==record[9],
+                "Archive saved receipt mismatch")
+        return {"status":"WORM_VERSION_REVERIFIED",**batch,**observed,"receipt_sha256":record[9]}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("state","endpoint","tenant","exporter","ca","credential-file"):
+        p.add_argument("--"+name,required=True)
+    p.add_argument("--days",type=int,default=30)
+    p.add_argument("--limit",type=int,default=MAX_BATCH)
+    p.add_argument("--verify-batch")
+    a = p.parse_args()
+    try:
+        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days)
+        ledger = ArchiveDelivery(a.state)
+        result = ledger.verify(c,a.exporter,a.verify_batch) if a.verify_batch else ledger.deliver(c,a.exporter,a.limit)
+        print(json.dumps(result,sort_keys=True))
+        return 0
+    except Exception:  # CLI never prints storage credentials or remote error payloads.
+        print("Archive delivery/verification failed; no unverified cursor advancement.",file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

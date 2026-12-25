@@ -201,3 +201,48 @@ four real checks: bulk deletion denial, bulk cross-tenant create denial,
 pre-existing changed-source rejection, and pending cursor preservation
 without overwriting that document. They are required in the exact-head
 showcase along with the original 15; fresh CI is required.
+
+## Version-pinned Object Lock archive (candidate)
+
+A separate WORM cursor archives only the committed, pseudonymous projection
+already in the intake state, rather than upstream prompts, credentials or raw
+model responses. The canonical object includes the scope-bound manifest and
+events; the pending batch and requested retention timestamp are persisted
+before any network call. Configure a distinct locked, versioned bucket per
+tenant (`agentic-archive-<first 32 hex chars of SHA-256(tenant)>`), the HTTPS
+origin including port, the trusted endpoint CA, and a private credential file
+(JSON `access_key` and `secret_key`, mode 0600 under a private directory).
+
+Install the isolated SDK using the hash-locked `integrations/wazuh/archive-linux.lock`.
+From the checkout, execute:
+
+```sh
+python -m integrations.wazuh.archive_delivery --state /path/to/private/intake \
+  --endpoint https://archive.example:443 --tenant tenant-a --exporter worker \
+  --ca /path/to/ca.pem --credential-file /path/to/private/archive.json --days 30
+```
+
+Use the same flags plus `--verify-batch <batch-id>` to re-verify the exact
+stored object version independently of the latest key. The write uses a
+conditional create, explicit COMPLIANCE retention and checks exact bytes,
+SHA-256 metadata, version ID, and retention before a durable receipt advances
+the cursor. A failed or ambiguous write retains the same pending batch; a
+conflicting unverified object, expired pending request, or missing/shortened
+retention is a fail-closed condition requiring operator investigation. Authorized
+retention extension does not change the receipt identity. No automated delete,
+retention reduction, bucket administration, or cross-tenant permissions are
+needed by the delivery process. Bucket creation, versioning, Object Lock,
+retention policy, TLS and per-tenant storage credentials are operator duties.
+
+The CI lab uses historical checksum-pinned MinIO server/client binaries only
+as a disposable single-host synthetic S3 compatibility target, not a supported
+production recommendation. The job tests version lock and retention, root
+protected-version deletion/reduction denial, latest-key masking and exact
+version recovery, TLS, tenant isolation, lost ACK and conflicting bytes.
+Until this job and the whole exact-head pipeline pass, these are pending
+acceptance tests, not results. This does not establish independent storage
+administration, physical immutability, production key custody, legal retention,
+availability, alert routing, separately hosted remote transport or recovery.
+Object Lock cannot prevent destruction of the underlying infrastructure; retain
+a separately governed backup and monitor verification through the retention
+period. Do not use the archived vendor release in production.

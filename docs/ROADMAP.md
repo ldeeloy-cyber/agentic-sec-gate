@@ -389,3 +389,19 @@ attestation was run on the PR. Consolidated observed BOM SHA-256
 [Command Center evidence](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51666196736/artifacts/17801800152).
 The reference scope metric remains 19/24 until all missing matching
 acceptance requirements for the four partial items and stable GA are met.
+
+## 2026-12-25 — WORM archive candidate (P2.2)
+
+Prior exact head `73e7cf98d03bc7d21a3658198242285ab5c66454` passed
+[51667019141](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51667019141):
+15/15 applicable jobs, 318 tests, 90% measured core coverage, 19 real indexer
+and 18 real PostgreSQL replica scenarios. The four additional indexer negative
+controls passed. Current candidate adds a separate target/tenant/exporter
+archive cursor, durable pending retention, version-pinned S3 COMPLIANCE
+write/read-back, recovery after lost ACK and a strict CI prerequisite for the
+consolidated showcase. Seventeen real disposable single-host historical S3
+compatibility scenarios are planned; exact CI validation is required. Production
+supported WORM service, separate-host pilot, independent administrative control,
+adaptive independent evaluation, supplier provenance and multi-host HA remain
+open. Reference acceptance remains 19/24; no new reviewer request, merge,
+ruleset change, attestation or GA.
