@@ -114,11 +114,18 @@ def credential(root,admin,client,tenant):
     return path
 
 
-def denied(call, codes=(403,)):
+def denied(call, codes=(403,), error_codes=None):
     from botocore.exceptions import ClientError
     try: call()
     except ClientError as exc:
-        return exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode") in codes
+        status=exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode")
+        code=exc.response.get("Error",{}).get("Code")
+        accepted=status in codes and (error_codes is None or code in error_codes)
+        if not accepted:
+            # Only bounded standard error identifiers, never the remote message.
+            safe=code if isinstance(code,str) and code.isascii() and code.isalnum() and len(code)<64 else "other"
+            print(f"Unexpected S3 refusal status={status} code={safe}",file=sys.stderr)
+        return accepted
     return False
 
 
@@ -162,9 +169,12 @@ def run(root, server, mc, checks):
         check("writer_cross_tenant_read_denied",denied(lambda:b.client.get_object(**args)))
         check("writer_cross_tenant_write_denied",denied(lambda:b.client.put_object(Bucket=a.bucket,Key=key,Body=b"no")))
         check("writer_delete_denied",denied(lambda:a.client.delete_object(**args)))
-        check("root_protected_version_delete_denied",denied(lambda:admin.delete_object(**args)))
+        check("root_protected_version_delete_denied",denied(lambda:admin.delete_object(**args),
+              (400,403),("AccessDenied","InvalidRequest","ObjectLocked")) and
+              ledger.verify(a,"worker",first["batch_id"])["version_id"]==version)
         check("root_retention_reduction_denied",denied(lambda:admin.put_object_retention(**args,
-              Retention={"Mode":"COMPLIANCE","RetainUntilDate":utc(int(time())+3600)}),(400,403)))
+              Retention={"Mode":"COMPLIANCE","RetainUntilDate":utc(int(time())+3600)}),(400,403),("AccessDenied","InvalidRequest","ObjectLocked"))
+              and ledger.verify(a,"worker",first["batch_id"])["retain_until"]>=first["retain_until"])
         marker=admin.delete_object(Bucket=a.bucket,Key=key)
         check("latest_masked_exact_version_reverified",marker.get("DeleteMarker") is True and
               ledger.verify(a,"worker",first["batch_id"])["version_id"]==version)
@@ -206,7 +216,8 @@ def main():
         report["status"]="PASSED"
     except Exception as exc:
         # Only a controlled stage/type is printed, not remote response bodies or credentials.
-        print("Archive lab failed after "+str(len(checks))+" checks: "+type(exc).__name__,file=sys.stderr)
+        stage=CHECKS[len(checks)] if len(checks)<len(CHECKS) else "finalize"
+        print("Archive lab failed at "+stage+" after "+str(len(checks))+" checks: "+type(exc).__name__,file=sys.stderr)
     report["total"]=len(checks)
     print(json.dumps(report,sort_keys=True))
     return 0 if report["status"]=="PASSED" else 1

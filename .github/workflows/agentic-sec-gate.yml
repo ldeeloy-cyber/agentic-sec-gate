@@ -352,8 +352,10 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/minio" "$RUNNER_TEMP/mc"
       - name: Validate exact-version COMPLIANCE retention with tenant-scoped credentials
         run: |
-          python integrations/wazuh/archive_lab.py --server "$RUNNER_TEMP/minio" --mc "$RUNNER_TEMP/mc" > archive-report.json
+          status=0
+          python integrations/wazuh/archive_lab.py --server "$RUNNER_TEMP/minio" --mc "$RUNNER_TEMP/mc" > archive-report.json || status=$?
           cat archive-report.json
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
