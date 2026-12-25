@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from benchmarks.adaptive_regression import MODEL, MANIFEST
+from benchmarks.read_recovery import validate as validate_recovery
 from governance import read_json, require
 from integrations.community.ml_bom_lab import build_observed_bom
 from integrations.redteam.campaign import VERSIONS, plan_digest
@@ -20,6 +21,7 @@ BOM = "evaluation-provenance.cdx.json"
 REPORT = "evaluation-provenance-report.json"
 MODELS = ("model-report.json", "model-utility-report.json", "larger-model-report.json")
 ADAPTIVE = "adaptive-regression-report.json"
+RECOVERY = "read-recovery-report.json"
 BASE = "ai-ml-bom.cdx.json"
 
 
@@ -52,11 +54,14 @@ def build(directory, source, workflow_sha, run_id):
             and type(run_id) is str and re.fullmatch(r"[1-9][0-9]{0,19}", run_id),
             "Invalid run identity")
     directory = Path(directory)
-    paths = [*MODELS, ADAPTIVE, BASE, *(f"redteam-{e}-report.json" for e in VERSIONS)]
+    paths = [*MODELS, ADAPTIVE, RECOVERY, BASE, *(f"redteam-{e}-report.json" for e in VERSIONS)]
     inputs = {name: file_sha(directory / name) for name in paths}
     checksum(directory / ADAPTIVE, directory / "adaptive-regression-report.sha256")
     reports = [read_json(directory / name) for name in MODELS]
     adaptive = read_json(directory / ADAPTIVE)
+    checksum(directory / RECOVERY, directory / "read-recovery-report.sha256")
+    recovery = validate_recovery(reports[-1].get("adaptive_regression"),reports[-1].get("read_recovery"))
+    require(encode(recovery)==encode(read_json(directory / RECOVERY)),"Read recovery evidence mismatch")
     base, _, _ = build_observed_bom(reports, adaptive)
     require(encode(base) == encode(read_json(directory / BASE)), "Base BOM mismatch")
     frameworks = []
@@ -96,6 +101,7 @@ def build(directory, source, workflow_sha, run_id):
         "components": counts, "inputs_sha256": inputs, "frameworks": frameworks,
         "framework_unique_datasets": len({f["dataset"]["sha256"] for f in frameworks}),
         "bom_sha256": sha(encode(bom)), "publisher_signature": "not-verified",
+        "read_recovery": recovery,
         "training_provenance": "unknown"}
     return encode(bom), encode(report)
 

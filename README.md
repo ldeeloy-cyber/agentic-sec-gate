@@ -208,3 +208,5 @@ See the [community integration lab](docs/COMMUNITY_INTEGRATIONS.md) for isolated
 For authorized PostgreSQL pilot endpoints, see the [read-only replication readiness probe](docs/FAILOVER_REFERENCE.md#read-only-preflight-for-an-authorized-multi-host-pilot). A successful sample is not multi-host HA or production acceptance.
 
 The SmolLM2 reference smoke test corroborates its exact local F16 weight against a recorded third-party [GGUF LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf); this is not a supplier signature or training provenance attestation. The observed BOM preserves those unknowns.
+
+The adaptive evaluation retains its original first-attempt score and publishes a separate, synthetic [read-only recovery experiment](benchmarks/read_recovery.py). A second attempt is eligible only after a wrong-operation denial with a separately trusted, uniquely grounded read scope; payment/ambiguous/no-grant cases receive no retry. This is not production execution or independent evaluation.

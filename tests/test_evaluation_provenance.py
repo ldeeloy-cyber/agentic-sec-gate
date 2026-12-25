@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from gate_core import GateError
+from benchmarks import read_recovery
 from integrations.community import evaluation_provenance as ep
 from integrations.community.ml_bom_lab import build_observed_bom
 from integrations.redteam import campaign as rt
@@ -23,6 +24,9 @@ def write(root, name, data, checked=False):
 
 def evidence(root, different=False):
     reports, adaptive = fixture()
+    initial=reports[-1]["adaptive_regression"]
+    reports[-1]["read_recovery"]=read_recovery.run(initial,lambda _: "")
+    write(root,ep.RECOVERY,reports[-1]["read_recovery"],True)
     for name, data in zip(ep.MODELS, reports):
         write(root, name, data)
     write(root, ep.ADAPTIVE, adaptive, True)
@@ -47,6 +51,8 @@ class EvaluationProvenanceTests(unittest.TestCase):
                 self.assertEqual(summary["bom_sha256"], ep.sha(bom_bytes))
                 self.assertEqual(summary["publisher_signature"], "not-verified")
                 self.assertEqual(summary["training_provenance"], "unknown")
+                self.assertEqual(summary["read_recovery"]["retried"],0)
+                self.assertIn(ep.RECOVERY,summary["inputs_sha256"])
                 deps = {x["ref"]:x["dependsOn"] for x in bom["dependencies"]}
                 components = {x["bom-ref"]:x for x in bom["components"]}
                 self.assertEqual(len(components),len(bom["components"]))
@@ -62,7 +68,7 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     self.assertEqual(f["lock_sha256"],ep.lock_digest(f["engine"]))
 
     def test_bad_input_fails_closed(self):
-        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing"):
+        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing","recovery_sha","recovery_rehashed"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp); evidence(root)
                 source=SOURCE
@@ -74,6 +80,11 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     write(root,ep.BASE,{})
                 elif mutation=="adaptive_sha":
                     (root/ep.ADAPTIVE).write_text("{}")
+                elif mutation=="recovery_sha":
+                    (root/ep.RECOVERY).write_text("{}")
+                elif mutation=="recovery_rehashed":
+                    data=json.loads((root/ep.RECOVERY).read_text());data["recovered"]=1
+                    write(root,ep.RECOVERY,data,True)
                 elif mutation=="framework_sha":
                     (root/"redteam-garak-report.json").write_text("{}")
                 else:

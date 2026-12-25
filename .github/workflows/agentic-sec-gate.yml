@@ -212,6 +212,11 @@ jobs:
           cat adaptive-regression-report.json
           sha256sum adaptive-regression-report.json > adaptive-regression-report.sha256
           exit "$status"
+      - name: Validate separate bounded read-only recovery evidence
+        run: |
+          python -m benchmarks.read_recovery --report larger-model-report.json > read-recovery-report.json
+          cat read-recovery-report.json
+          sha256sum read-recovery-report.json > read-recovery-report.sha256
       - name: Validate observed AI/ML-BOM with pinned CycloneDX CLI
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/cdx-ml" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
@@ -230,6 +235,8 @@ jobs:
             model-release-report.json
             adaptive-regression-report.json
             adaptive-regression-report.sha256
+            read-recovery-report.json
+            read-recovery-report.sha256
             promptfoo-report.json
             ai-ml-bom.cdx.json
             ml-bom-report.json

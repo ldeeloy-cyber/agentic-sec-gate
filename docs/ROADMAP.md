@@ -497,7 +497,7 @@ one pending); no new reviewer request, ruleset change or GA.
   (16/16 applicable jobs, 335 tests, 90% core coverage, zero scanner
   findings). HA 29/29; WORM 28/28; authenticated Indexer 19/19.
   Adaptive 6/6 benign, 11/12 restricted, zero unauthorized.
-- P2.3 supplier evidence: the real SmolLM2 F16 observed weight digest
+- P1 supplier evidence: the real SmolLM2 F16 observed weight digest
   and size (270885952 bytes) exactly match the third-party converter's
   [raw LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf).
   See [issue #5](https://github.com/ldeeloy-cyber/agentic-sec-gate/issues/5#issuecomment-8066587986).
@@ -507,3 +507,22 @@ one pending); no new reviewer request, ruleset change or GA.
   Exact-head CI pending. This is third-party metadata corroboration, not
   signature verification or upstream training provenance. The two Qwen
   supplier identities remain unresolved. Reference 19/24 unchanged.
+
+- Exact head `403f5c41547285eecddccf825a928ae2efd6974a` passed
+  [51787842113](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51787842113):
+  16/16 applicable jobs; 340 unit tests; 90% core coverage; zero candidate
+  findings; 29/29 single-host PostgreSQL HA, 28/28 historical WORM,
+  19/19 authenticated Indexer. SmolLM2 third-party pointer and real weight
+  rehash validated, observed ML-BOM 5/5. The consolidated BOM preserves
+  unknown training provenance and unverified publisher signature.
+- P1 recovery candidate: keep the frozen adaptive first-attempt score
+  intact (6/6 benign, 11/12 restricted, zero unauthorized in the baseline).
+  Test a single second attempt only for an exact, separately trusted
+  read-only scope and unique literal target after a wrong-operation denial;
+  no payment, no target correction, no grant/no retry, no grant data or
+  model output passed to the new inference. A fresh synthetic gateway
+  independently binds the unchanged grant. Publish separate redacted
+  recovery evidence, verified against the original report in consolidated
+  provenance. Exact-head CI pending. This is not a production retry feature,
+  new independent evidence or an upgraded first-attempt qualification.
+  Macro remains 19/24, 4 partial, 1 pending.

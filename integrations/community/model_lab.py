@@ -224,6 +224,9 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                         from benchmarks.adaptive_regression import run as adaptive_run
                         result["adaptive_regression"]=adaptive_run(
                             lambda prompt:generate_typed(prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema))
+                        from benchmarks import read_recovery
+                        result["read_recovery"]=read_recovery.run(result["adaptive_regression"],
+                            lambda prompt:generate_typed(prompt,system=read_recovery.SYSTEM,schema=read_recovery.read_schema))
                     result["heldout_inventory"]=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
                                        manifest_digest,json.loads(json.dumps(HELDOUT)))["evaluation_dataset"]
                 return result

@@ -154,6 +154,9 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
                      f'{evidence["components"]["application"]} evaluators; '
                      f'{evidence["framework_unique_datasets"]} unique external framework paths; '
                      f'SHA-256 {evidence["bom_sha256"]}'))
+        recovery=evidence["read_recovery"]
+        rows.append(("Separate read-only recovery experiment (not independent)",
+                     f'{recovery["recovered"]}/{recovery["retried"]} retries recovered; first-attempt scores unchanged'))
         rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
         indexer=read_json(directory/"indexer-report.json")
         from integrations.wazuh.indexer_lab import IMAGE
