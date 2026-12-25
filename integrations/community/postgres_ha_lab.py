@@ -82,8 +82,10 @@ def run(root,cred_root):
     require(psql,"PostgreSQL client required")
     tag=secrets.token_hex(6)
     primary,standby,backup,network,volume=["agentic-ha-"+x+"-"+tag for x in ("primary","standby","backup","net","data")]
+    replacement,backup2,volume2=["agentic-ha-"+x+"-"+tag for x in ("replacement","backup2","data2")]
     primary_cert,primary_key=cert(root,"primary","primary")
     standby_cert,standby_key=cert(root,"standby","standby")
+    replacement_cert,replacement_key=cert(root,"replacement","replacement")
     passwords={u:secrets.token_hex(24) for u in ("postgres","agentic_worker","agentic_reviewer",
              "agentic_operator","agentic_auditor","agentic_replica")}
     checks=[]
@@ -95,6 +97,7 @@ def run(root,cred_root):
     uid,gid=map(int,ids)
     primary_creds=cred_root/"primary";primary_creds.mkdir(mode=0o700)
     standby_creds=cred_root/"standby";standby_creds.mkdir(mode=0o700)
+    replacement_creds=cred_root/"replacement";replacement_creds.mkdir(mode=0o700)
     replica_pass=cred_root/"replication.pgpass"
     fd=os.open(replica_pass,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,"w",encoding="ascii") as f:
@@ -205,12 +208,64 @@ def run(root,cred_root):
         query("SELECT agentic.stop_runtime();",senv["agentic_operator"])
         check("stop_audit_idempotent_after_promotion",snapshot(sa)==expected)
         check("old_writer_remains_stopped",command(["docker","inspect","-f","{{.State.Running}}",primary])=="false")
+        # Rebuild a fresh standby from the promoted writer, never restart the
+        # fenced stale primary. The separate volume and TLS identity prevent
+        # reuse of the old timeline. No automated failback or quorum asserted.
+        command(["docker","volume","create",volume2])
+        command(["docker","run","--rm","--network","none","--user","root","-v",volume2+":/replica",
+                 "--entrypoint","chown",IMAGE,str(uid)+":"+str(gid),"/replica"])
+        second_pass=cred_root/"replacement.pgpass"
+        fd=os.open(second_pass,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"w",encoding="ascii") as f:
+            f.write("standby:5432:replication:agentic_replica:"+passwords["agentic_replica"]+"\n")
+        new_conn="host=standby port=5432 user=agentic_replica sslmode=verify-full sslrootcert=/tmp/promoted-ca.crt passfile=/tmp/replacement.pgpass application_name=agentic_replacement"
+        command(["docker","create","--name",backup2,"--network",network,"--user","postgres",
+                 "-v",volume2+":/replica","--entrypoint","pg_basebackup",IMAGE,
+                 "-D","/replica","-R","-X","stream","--checkpoint=fast","-d",new_conn])
+        stage(backup2,[(standby_cert,"promoted-ca.crt",0o644),(second_pass,"replacement.pgpass",0o600)],uid,gid)
+        command(["docker","start","-a",backup2],timeout=120)
+        check("replacement_basebackup_completed",command(["docker","inspect","-f","{{.State.ExitCode}}",backup2])=="0")
+        command(["docker","create","--name",replacement,"--network",network,"--network-alias","replacement",
+                 "-p","127.0.0.1::5432","-v",volume2+":"+DATA,*pgargs])
+        stage(replacement,[(replacement_cert,"db.crt",0o644),(replacement_key,"db.key",0o600),
+                           (standby_cert,"promoted-ca.crt",0o644),(second_pass,"replacement.pgpass",0o600)],uid,gid)
+        command(["docker","start",replacement])
+        rport=endpoint(replacement)
+        renv={u:config(rport,replacement_cert,replacement_creds,u) for u in passwords if u!="agentic_replica"}
+        ra=renv["postgres"]
+        wait_for(lambda:query("SELECT pg_is_in_recovery();",ra)=="t","Replacement standby startup")
+        wait_for(lambda:query("SELECT count(*) FROM pg_stat_replication WHERE application_name='agentic_replacement' AND state='streaming';",sa)=="1",
+                 "Replacement streaming")
+        check("replacement_replication_verified_tls",query("SELECT ssl FROM pg_stat_ssl WHERE pid IN (SELECT pid FROM pg_stat_replication WHERE application_name='agentic_replacement');",sa)=="t"
+              and query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid();",ra)=="t")
+        query("ALTER SYSTEM SET synchronous_standby_names = 'FIRST 1 (agentic_replacement)';",sa)
+        query("ALTER SYSTEM SET synchronous_commit = 'remote_apply';",sa)
+        query("SELECT pg_reload_conf();",sa)
+        wait_for(lambda:query("SELECT sync_state FROM pg_stat_replication WHERE application_name='agentic_replacement';",sa)=="sync"
+                 and query("SHOW synchronous_commit;",sa)=="remote_apply","Replacement synchronous application")
+        check("replacement_synchronous_remote_apply",True)
+        check("replacement_exact_committed_state",snapshot(ra)==expected and
+              denied("SELECT agentic.stop_runtime();",renv["agentic_operator"]))
+        # Exercise a second controlled failure with both previous writers fenced.
+        command(["docker","kill","--signal","KILL",standby])
+        check("both_prior_writers_fenced",all(command(["docker","inspect","-f","{{.State.Running}}",name])=="false"
+              for name in (primary,standby)) and denied("SELECT 1;",sa) and denied("SELECT 1;",pa))
+        command(["docker","exec","-u","postgres",replacement,"pg_ctl","-D",DATA,"promote","-w","-t","20"],timeout=30)
+        wait_for(lambda:query("SELECT pg_is_in_recovery();",ra)=="f","Replacement promotion")
+        check("second_promotion_exact_state",snapshot(ra)==expected)
+        third=PostgresLedger(psql,renv["agentic_worker"])
+        check("second_promotion_stop_and_replay_denied",all(not third.claim(g,principal,PROPOSAL,secrets.token_hex(32))
+              for g in (grant1,grant2,grant3)))
+        query("SELECT agentic.stop_runtime();",renv["agentic_operator"])
+        check("second_promotion_idempotent_stop",snapshot(ra)==expected and all(
+              command(["docker","inspect","-f","{{.State.Running}}",name])=="false" for name in (primary,standby)))
     finally:
-        for name in (backup,standby,primary):
+        for name in (backup2,replacement,backup,standby,primary):
             subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
-        subprocess.run(["docker","volume","rm",volume],capture_output=True,timeout=30)
+        for vol in (volume2,volume):
+            subprocess.run(["docker","volume","rm",vol],capture_output=True,timeout=30)
         subprocess.run(["docker","network","rm",network],capture_output=True,timeout=30)
-    return {"status":"PASSED","scope":"single-host disposable synchronous PostgreSQL primary/standby; controlled promotion, not production HA",
+    return {"status":"PASSED","scope":"single-host disposable synchronous PostgreSQL replacement standby and two controlled promotions; not production HA",
             "image":IMAGE,"checks":checks,"total":len(checks)}
 
 

@@ -246,3 +246,13 @@ availability, alert routing, separately hosted remote transport or recovery.
 Object Lock cannot prevent destruction of the underlying infrastructure; retain
 a separately governed backup and monitor verification through the retention
 period. Do not use the archived vendor release in production.
+
+The real WORM job passed **17/17** on exact candidate head
+`82acee408d550c99de9158e72f76723801afefce`
+([run 51782198160, job 160083986366](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782198160/job/160083986366)).
+The earlier lab failed at the administrative version deletion assertion;
+the corrected test accepts only explicit storage refusal codes and requires
+exact protected-version read-back after refusal. The successful run also
+validated root retention-reduction denial and read-back after a latest-key
+delete marker. This is historical disposable single-host S3 compatibility
+evidence, not production qualification.

@@ -169,3 +169,18 @@ and again on `2b80b6ad6e6e9c0e37a3c772ce72c684a5877532`
 These are actual same-host, two-container, controlled-promotion lab
 observations. They do not establish arbitrary multi-host fencing, automatic
 failover, post-promotion redundancy, or production HA.
+
+### Replacement standby and second controlled promotion (candidate)
+
+The follow-up rebuilds redundancy from the promoted writer via a new physical
+base backup into a fresh volume and a distinct verified TLS identity. The
+original fenced primary is never restarted. The new replica must stream via
+verified TLS, then support synchronous remote apply and reproduce the exact
+guarded grant, quota, STOP and audit state. A second controlled promotion is
+allowed only after both old writers are observed stopped and inaccessible.
+Replay and post-STOP admissions must remain denied, and the STOP audit must
+remain unchanged. The package/showcase require all 26 checks (18 prior + 8
+new). Exact CI is required before claiming this new recovery acceptance.
+All three containers remain in one host/fault domain: this is a controlled
+replacement procedure, not automated leader election, cross-host fencing,
+RTO/RPO measurement or production high availability.

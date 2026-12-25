@@ -63,6 +63,11 @@ historical S3 compatibility lab is a new package prerequisite; acceptance
 depends on exact-head CI. Production-supported storage, independent
 administration and separately hosted retention remain unqualified.
 
+The [replacement standby candidate](docs/FAILOVER_REFERENCE.md#replacement-standby-and-second-controlled-promotion-candidate)
+extends the single-host replication lab with a fresh TLS base backup from the
+promoted writer, renewed synchronous protection and a second fenced promotion.
+It requires 26 exact-run scenarios; multi-host HA remains unqualified.
+
 ## Architecture
 
 ```mermaid

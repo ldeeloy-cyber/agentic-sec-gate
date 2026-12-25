@@ -170,16 +170,20 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
         rows.append(("Wazuh Indexer custom tenant indexes","19 authenticated synthetic scenarios passed"))
         ha=read_json(directory/"postgres-ha-report.json")
         from integrations.community.postgres_ha_lab import IMAGE as HA_IMAGE
-        require(ha.get("image")==HA_IMAGE and scenario_count(ha,"postgres-ha-report.json")==18,
+        require(ha.get("image")==HA_IMAGE and scenario_count(ha,"postgres-ha-report.json")==26,
                 "Invalid PostgreSQL HA evidence")
         required={"primary_verified_tls","standby_verified_tls","standby_plaintext_denied",
                   "replication_verified_tls","synchronous_remote_apply","uncertain_claim_committed",
                   "completed_grant_committed","shared_quota_enforced","stop_committed",
                   "standby_exact_committed_state","standby_read_only","old_writer_stopped",
                   "promoted_state_exact","uncertain_replay_denied","completed_replay_denied",
-                  "new_claim_denied_after_stop","stop_audit_idempotent_after_promotion","old_writer_remains_stopped"}
+                  "new_claim_denied_after_stop","stop_audit_idempotent_after_promotion","old_writer_remains_stopped",
+                  "replacement_basebackup_completed","replacement_replication_verified_tls",
+                  "replacement_synchronous_remote_apply","replacement_exact_committed_state",
+                  "both_prior_writers_fenced","second_promotion_exact_state",
+                  "second_promotion_stop_and_replay_denied","second_promotion_idempotent_stop"}
         require(set(ha["checks"])==required,"Missing PostgreSQL HA scenario")
-        rows.append(("PostgreSQL synchronous replica / fenced promotion","18 single-host reference scenarios passed"))
+        rows.append(("PostgreSQL synchronous replica / fenced promotion","26 single-host reference scenarios passed"))
         archive=read_json(directory/"archive-report.json")
         from integrations.wazuh.archive_lab import SERVER_SHA,CLIENT_SHA,CHECKS as ARCHIVE_CHECKS
         require(archive.get("server_sha256")==SERVER_SHA and archive.get("client_sha256")==CLIENT_SHA

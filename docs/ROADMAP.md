@@ -405,3 +405,22 @@ supported WORM service, separate-host pilot, independent administrative control,
 adaptive independent evaluation, supplier provenance and multi-host HA remain
 open. Reference acceptance remains 19/24; no new reviewer request, merge,
 ruleset change, attestation or GA.
+
+### P2.3 replacement redundancy candidate
+
+Extend the prior physical replication lab from 18 to 26 explicit checks:
+rebuild a fresh synchronous standby from the promoted writer, verify TLS and
+the exact state on the new timeline, fence both previous writers, then promote
+again and require STOP, replay denial and audit idempotence. New acceptance
+depends on the exact candidate CI. Separate physical fault domains, actual
+quorum and production service availability remain unqualified; no change to
+the macro count.
+
+- WORM actual acceptance: exact head `82acee408d550c99de9158e72f76723801afefce`,
+  [17/17 real tests](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782198160/job/160083986366).
+  Root version deletion and retention reduction were refused and followed by
+  exact protected-version verification. The latest-key delete marker did
+  not obscure the version-pinned recovery. The first candidate failed the
+  administrative deletion assertion; the corrected test recognizes explicit
+  refusal codes and verifies preserved bytes/retention. Whole-run and later
+  exact-head qualification must still be independently verified.
