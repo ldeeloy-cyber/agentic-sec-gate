@@ -104,22 +104,39 @@ class Archive:
             result = self.client.head_object(**args)
         return self.verify(key, raw, until, version_id(result.get("VersionId")))
 
-    def verify(self, key, raw, until, version):
+    def fetch_version(self, key, object_sha256, until, version):
+        """Read only the pinned version, validate digest, metadata and live lock."""
+        require(type(object_sha256) is str and HEX64.fullmatch(object_sha256)
+                and type(until) is int and 0 < until <= 253402300799, "Invalid archive expectation")
         self.check_bucket()
         args = {"Bucket":self.bucket,"Key":key,"VersionId":version_id(version)}
         result = self.client.get_object(**args)
         with result["Body"] as body:
             observed = body.read(MAX_OBJECT + 1)
-        require(result.get("VersionId") == version and result.get("ContentLength") == len(raw)
-                and observed == raw and result.get("Metadata",{}).get("sha256") == digest(raw),
+        require(result.get("VersionId") == version and type(result.get("ContentLength")) is int
+                and 0 < len(observed) <= MAX_OBJECT and result["ContentLength"] == len(observed)
+                and digest(observed) == object_sha256
+                and result.get("Metadata",{}).get("sha256") == object_sha256,
                 "Archive exact-version read-back mismatch")
         retention = self.client.get_object_retention(**args).get("Retention",{})
         observed_until = retention.get("RetainUntilDate")
         require(retention.get("Mode") == "COMPLIANCE" and isinstance(observed_until,datetime)
                 and observed_until.tzinfo is not None and observed_until >= utc(until)
                 and observed_until.timestamp() > time(), "Archive retention not verified")
-        return {"version_id":version,"object_sha256":digest(raw),
-                "retain_until":int(observed_until.timestamp())}
+        return observed, {"version_id":version,"object_sha256":object_sha256,
+                          "retain_until":int(observed_until.timestamp())}
+
+    def verify(self, key, raw, until, version):
+        observed, receipt = self.fetch_version(key, digest(raw), until, version)
+        require(observed == raw, "Archive exact-version content mismatch")
+        return receipt
+
+
+def receipt_digest(target, bucket, batch, version, object_sha256, requested_until):
+    """Stable v1 receipt identity; retention extensions do not change it."""
+    return digest(canonical({"target":target,"bucket":bucket,"batch":batch,
+                             "version_id":version,"object_sha256":object_sha256,
+                             "requested_until":requested_until}))
 
 
 class ArchiveDelivery:
@@ -165,9 +182,7 @@ class ArchiveDelivery:
                 and observed["retain_until"] > time(), "Invalid archive receipt")
         version_id(observed["version_id"])
         # Bind the durable minimum, not observed expiry (an authorized extension is valid).
-        return digest(canonical({"target":client.target,"bucket":client.bucket,"batch":batch,
-                                 "version_id":observed["version_id"],"object_sha256":digest(raw),
-                                 "requested_until":until}))
+        return receipt_digest(client.target,client.bucket,batch,observed["version_id"],digest(raw),until)
 
     def deliver(self, client, exporter, limit=MAX_BATCH):
         scope = self.scope(client, exporter)
@@ -234,7 +249,9 @@ class ArchiveDelivery:
                 and observed["retain_until"]>=record[8]
                 and self.receipt(client,batch,raw,record[5],observed)==record[9],
                 "Archive saved receipt mismatch")
-        return {"status":"WORM_VERSION_REVERIFIED",**batch,**observed,"receipt_sha256":record[9]}
+        return {"status":"WORM_VERSION_REVERIFIED",**batch,**observed,"receipt_sha256":record[9],
+                "requested_until":record[5],"receipt_retain_until":record[8],
+                "target":client.target,"bucket":client.bucket}
 
 
 def main():

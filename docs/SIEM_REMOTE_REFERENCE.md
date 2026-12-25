@@ -256,3 +256,58 @@ exact protected-version read-back after refusal. The successful run also
 validated root retention-reduction denial and read-back after a latest-key
 delete marker. This is historical disposable single-host S3 compatibility
 evidence, not production qualification.
+
+### Detached receipt recovery and retention monitoring (candidate)
+
+The original receipt is stored in SQLite. While it is intact, the operator
+can export a canonical, private detached receipt after **live verification of
+the exact locked version**. Save the receipt and the emitted
+`receipt_file_sha256` in a separately governed backup/channel. A checksum
+stored beside an untrusted receipt does not independently authenticate it;
+obtain the expected digest from that trusted channel. Do not log raw
+credentials or publish the private projection or receipt.
+
+```sh
+python -m integrations.wazuh.archive_recovery export-receipt \
+  --state /path/to/private/intake --batch-id BATCH_SHA256 \
+  --endpoint https://archive.example:443 --tenant tenant-a --exporter worker \
+  --ca /path/to/ca.pem --credential-file /path/to/private/reader.json \
+  --days 30 --output /path/to/private/receipts
+```
+
+Use the **same** target HTTPS origin, CA, retention profile (`--days`) and
+tenant/exporter as the original archive. The recovery identity needs only
+`s3:GetObjectVersion`, `s3:GetObjectRetention`, `s3:GetBucketVersioning` and
+`s3:GetBucketObjectLockConfiguration` on the target scope, not Put/Delete,
+retention changes or bucket admin. Enforce separate read-only credentials
+on the object store, not simply in this application.
+
+Periodic checks need no original SQLite or output directory. An alert
+threshold in seconds fails closed if the observed remaining retention is
+below it (schedule according to your policy, renew backup separately).
+
+```sh
+python -m integrations.wazuh.archive_recovery check-receipt \
+  --endpoint https://archive.example:443 --tenant tenant-a --exporter worker \
+  --ca /path/to/ca.pem --credential-file /path/to/private/reader.json --days 30 \
+  --receipt /path/to/private/receipts/RECEIPT_FILE \
+  --receipt-sha256 TRUSTED_RECEIPT_SHA256 --min-remaining-seconds 86400
+```
+
+To recover, change the command to `recover`, remove the threshold option and
+add `--output /path/to/private/recovered`. The receipt pin, strict
+scope/manifest identity, exact protected version, object and JSONL hashes,
+canonical projection schema and current COMPLIANCE retention must match.
+A latest-object delete marker does not select another version. The output
+is an atomic, private JSONL copy of the **original normalized projection**,
+not a reconstructed intake database or automatically replayed events;
+the original global SQLite sequence may contain gaps. No cursor, storage
+object, live index, grant or retention is modified. Existing different
+output is never replaced. Exit 2 indicates failure; no unverified output
+is published. Recovery needs separately retained receipts and a reachable
+versioned storage service, not merely a bucket name or latest key.
+
+The extended disposable TLS S3 job adds eight scenarios, including separate
+reader permissions, detached monitoring/recovery after the intake directory is
+unavailable, trusted receipt pin rejection, output conflicts and retention
+threshold. Exact-head CI must pass before reporting real results.

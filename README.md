@@ -62,6 +62,10 @@ explicit S3 COMPLIANCE retention and re-verification. The disposable
 historical S3 compatibility lab is a new package prerequisite; acceptance
 depends on exact-head CI. Production-supported storage, independent
 administration and separately hosted retention remain unqualified.
+The [detached recovery and monitoring candidate](docs/SIEM_REMOTE_REFERENCE.md#detached-receipt-recovery-and-retention-monitoring-candidate)
+uses independently retained receipt pins to check retention or recover the
+exact normalized projection without the local intake DB. Real acceptance
+requires the expanded exact-head job; no live database or index replay.
 
 The [replacement standby candidate](docs/FAILOVER_REFERENCE.md#replacement-standby-and-second-controlled-promotion-candidate)
 extends the single-host replication lab with a fresh TLS base backup from the

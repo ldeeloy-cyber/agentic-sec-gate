@@ -444,3 +444,23 @@ on `82acee408d550c99de9158e72f76723801afefce` passed 16/16 applicable jobs
 consolidated BOM and showcase). Main-only attest/publish jobs were skipped as
 expected. The expanded HA and signed holdout candidates require their own
 full exact-head CI; passing historical jobs are not a substitute.
+
+### 2026-12-25 — detached WORM recovery and monitoring candidate
+
+Baseline exact `2241ce701d76fe395755203924bc5d1f2c1623ca` passed
+[51782942082](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782942082):
+16/16 applicable jobs, 325 tests, 90% measured core coverage, zero candidate
+scanner findings, WORM 17/17, PostgreSQL HA 26/26, authenticated Wazuh Indexer
+19/19. Adaptive 6/6 benign, 11/12 restricted, zero unauthorized;
+Garak/PyRIT each 5/5 benign and 6/6 restricted, same project-authored dataset.
+The consolidated ML-BOM passed; upstream supplier/training provenance and
+independent corpus remain unverified. PR #27 draft, main unchanged.
+
+P2.2 recovery candidate: detached receipt export only after exact-version
+read-back, separately trusted receipt-file SHA-256, standalone verified
+projection recovery without intake database, read-only retention monitor
+with threshold, atomic no-replacement private output. Eight added real lab
+scenarios must pass on this exact candidate; no production WORM service,
+cross-host/independently administered storage, full DB recovery or live
+reindexing is claimed. Reference acceptance remains 19/24 (four partial,
+one pending); no new reviewer request, ruleset change or GA.

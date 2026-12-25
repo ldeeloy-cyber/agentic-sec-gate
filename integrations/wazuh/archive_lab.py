@@ -19,6 +19,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, object_key, s3_client, utc
 from integrations.wazuh.delivery import digest
+from integrations.wazuh.archive_recovery import export_receipt, recover
 from integrations.wazuh.indexer_lab import certificates
 from integrations.wazuh.remote_ingest import Store, IntakeError, canonical
 
@@ -31,6 +32,9 @@ CHECKS=(
     "writer_delete_denied", "root_protected_version_delete_denied", "root_retention_reduction_denied",
     "latest_masked_exact_version_reverified", "wrong_credentials_pending_preserved",
     "authenticated_recovery", "unexpected_existing_object_denied", "wrong_ca_denied",
+    "detached_receipt_verified", "reader_cross_tenant_denied", "reader_write_delete_denied",
+    "detached_readonly_monitor", "detached_receipt_pin_denied", "detached_restore_without_intake",
+    "detached_recovery_conflict_denied", "detached_retention_threshold_denied",
 )
 
 
@@ -94,24 +98,29 @@ def running(root, server, mc):
             proc.kill();proc.wait(timeout=10)
 
 
+def identity(root,admin,tenant,role,actions):
+    bucket=bucket_name(tenant)
+    auth={"access_key":role+secrets.token_hex(8),"secret_key":secrets.token_hex(32)}
+    policy="archive-"+tenant+"-"+role
+    resource="arn:aws:s3:::"+bucket
+    doc={"Version":"2012-10-17","Statement":[
+        {"Effect":"Allow","Action":["s3:GetBucketVersioning","s3:GetBucketObjectLockConfiguration"],"Resource":[resource]},
+        {"Effect":"Allow","Action":actions,"Resource":[resource+"/exporters/*"]}]}
+    policy_path=root/(policy+".json");policy_path.write_bytes(canonical(doc))
+    admin("admin","user","add","lab",auth["access_key"],auth["secret_key"])
+    admin("admin","policy","create","lab",policy,str(policy_path))
+    admin("admin","policy","attach","lab",policy,"--user",auth["access_key"])
+    path=root/(tenant+"-"+role+".json");path.write_bytes(canonical(auth));path.chmod(0o600)
+    return path
+
+
 def credential(root,admin,client,tenant):
     bucket=bucket_name(tenant)
     client.create_bucket(Bucket=bucket,ObjectLockEnabledForBucket=True)
     client.put_object_lock_configuration(Bucket=bucket,ObjectLockConfiguration={
         "ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":1}}})
-    auth={"access_key":"writer"+secrets.token_hex(8),"secret_key":secrets.token_hex(32)}
-    policy="archive-"+tenant
-    resource="arn:aws:s3:::"+bucket
-    doc={"Version":"2012-10-17","Statement":[
-        {"Effect":"Allow","Action":["s3:GetBucketVersioning","s3:GetBucketObjectLockConfiguration"],"Resource":[resource]},
-        {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:GetObjectVersion","s3:GetObjectRetention",
-                                   "s3:PutObjectRetention"],"Resource":[resource+"/exporters/*"]}]}
-    policy_path=root/(tenant+"-policy.json");policy_path.write_bytes(canonical(doc))
-    admin("admin","user","add","lab",auth["access_key"],auth["secret_key"])
-    admin("admin","policy","create","lab",policy,str(policy_path))
-    admin("admin","policy","attach","lab",policy,"--user",auth["access_key"])
-    path=root/(tenant+"-writer.json");path.write_bytes(canonical(auth));path.chmod(0o600)
-    return path
+    return identity(root,admin,tenant,"writer",["s3:PutObject","s3:GetObject","s3:GetObjectVersion",
+                                               "s3:GetObjectRetention","s3:PutObjectRetention"])
 
 
 def denied(call, codes=(403,), error_codes=None):
@@ -199,6 +208,37 @@ def run(root, server, mc, checks):
             check("wrong_ca_denied",True)
         else:
             check("wrong_ca_denied",False)
+        read_path=identity(root,provision,"alpha","reader",["s3:GetObjectVersion","s3:GetObjectRetention"])
+        reader=Archive(endpoint,"alpha",ca,read_path,1)
+        receipts=root/"receipts";receipts.mkdir(mode=0o700)
+        recovered=root/"recovered";recovered.mkdir(mode=0o700)
+        receipt=export_receipt(ledger,reader,"worker",first["batch_id"],receipts)
+        path=receipts/receipt["filename"];pin=receipt["receipt_file_sha256"]
+        check("detached_receipt_verified",receipt["status"]=="WORM_RECEIPT_EXPORTED" and
+              digest(path.read_bytes())==pin and receipt==export_receipt(ledger,reader,"worker",first["batch_id"],receipts))
+        beta_args={"Bucket":b.bucket,"Key":object_key("worker",beta["batch_id"]),"VersionId":beta["version_id"]}
+        check("reader_cross_tenant_denied",denied(lambda:reader.client.get_object(**beta_args)))
+        check("reader_write_delete_denied",denied(lambda:reader.client.put_object(Bucket=a.bucket,Key=key,Body=b"no"))
+              and denied(lambda:reader.client.delete_object(**args)))
+        expected=b"".join(canonical(row)+b"\n" for row in store.export("alpha")[:first["event_count"]])
+        # Simulate loss of access to the original intake and ledger. The
+        # detached receipt and its separately retained pin remain available.
+        state.rename(root/"unavailable-intake")
+        monitor=recover(reader,"worker",path,pin)
+        check("detached_readonly_monitor",not state.exists() and monitor["status"]=="WORM_PROJECTION_VERIFIED"
+              and monitor["retention_remaining_seconds"]>0 and not list(recovered.iterdir()))
+        check("detached_receipt_pin_denied",rejected(lambda:recover(reader,"worker",path,"0"*64,recovered))
+              and not list(recovered.iterdir()))
+        result=recover(reader,"worker",path,pin,recovered)
+        projection=recovered/result["filename"]
+        check("detached_restore_without_intake",not state.exists() and result["status"]=="WORM_PROJECTION_RECOVERED"
+              and projection.read_bytes()==expected and digest(expected)==first["sha256"]
+              and result["filename"]==recover(reader,"worker",path,pin,recovered)["filename"])
+        projection.write_bytes(b"unexpected")
+        check("detached_recovery_conflict_denied",rejected(lambda:recover(reader,"worker",path,pin,recovered))
+              and projection.read_bytes()==b"unexpected")
+        check("detached_retention_threshold_denied",rejected(lambda:recover(reader,"worker",path,pin,
+              min_remaining_seconds=86401)) and projection.read_bytes()==b"unexpected")
 
 
 def main():
