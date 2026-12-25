@@ -464,3 +464,15 @@ scenarios must pass on this exact candidate; no production WORM service,
 cross-host/independently administered storage, full DB recovery or live
 reindexing is claimed. Reference acceptance remains 19/24 (four partial,
 one pending); no new reviewer request, ruleset change or GA.
+
+- Exact head `cfc7c140cd1a24fdc6a6dfb98e35150ee206bdfe` passed the full
+  [51784135793](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51784135793) pipeline
+  (16/16 applicable jobs). WORM increased to 25/25 real scenarios including
+  detached read-only recovery/monitoring without the original intake state.
+- Supplier verification candidate: historical MinIO server/client binaries
+  and corresponding release signatures hash-pinned; cryptographic Minisign
+  verification against the historical supplier key and cross-artifact
+  signature rejection required before execution. Exact CI validation
+  pending. This addresses one lab dependency's provenance, not upstream
+  model/training or evaluator attestation; production support and external
+  pilot remain open. Macro 19/24 unchanged.

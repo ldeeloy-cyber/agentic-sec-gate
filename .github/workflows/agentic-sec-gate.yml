@@ -349,11 +349,20 @@ jobs:
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 -o "$RUNNER_TEMP/mc" https://github.com/minio/mc/releases/download/RELEASE.2025-08-13T08-35-41Z/mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z
           echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/minio" | sha256sum -c -
           echo "01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891  $RUNNER_TEMP/mc" | sha256sum -c -
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 -o "$RUNNER_TEMP/minio.minisig" https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z.minisig
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 -o "$RUNNER_TEMP/mc.minisig" https://github.com/minio/mc/releases/download/RELEASE.2025-08-13T08-35-41Z/mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z.minisig
+          echo "d71cf680e1de21ae4a71d8d6ff2c80d6f8b07cbe8a9e00e157ef40be213fd47f  $RUNNER_TEMP/minio.minisig" | sha256sum -c -
+          echo "74fa8588655245d60a6d2ee441ff8a5905fc0369922465ebea9469fcd4f02d1f  $RUNNER_TEMP/mc.minisig" | sha256sum -c -
+          # Same fixed version used in the historical supplier Dockerfile.
+          # Force public Go module checksum verification; do not accept private bypass settings.
+          env GOBIN="$RUNNER_TEMP/minisign-bin" GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE= GONOSUMDB= GONOPROXY= GOTOOLCHAIN=local go install aead.dev/minisign/cmd/minisign@v0.2.1
           chmod 0755 "$RUNNER_TEMP/minio" "$RUNNER_TEMP/mc"
       - name: Validate exact-version COMPLIANCE retention with tenant-scoped credentials
         run: |
           status=0
-          python integrations/wazuh/archive_lab.py --server "$RUNNER_TEMP/minio" --mc "$RUNNER_TEMP/mc" > archive-report.json || status=$?
+          python integrations/wazuh/archive_lab.py --server "$RUNNER_TEMP/minio" --mc "$RUNNER_TEMP/mc" \
+            --minisign "$RUNNER_TEMP/minisign-bin/minisign" --server-signature "$RUNNER_TEMP/minio.minisig" \
+            --mc-signature "$RUNNER_TEMP/mc.minisig" > archive-report.json || status=$?
           cat archive-report.json
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

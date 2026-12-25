@@ -25,8 +25,13 @@ from integrations.wazuh.remote_ingest import Store, IntakeError, canonical
 
 SERVER_SHA="7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f"
 CLIENT_SHA="01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891"
+SERVER_SIG_SHA="d71cf680e1de21ae4a71d8d6ff2c80d6f8b07cbe8a9e00e157ef40be213fd47f"
+CLIENT_SIG_SHA="74fa8588655245d60a6d2ee441ff8a5905fc0369922465ebea9469fcd4f02d1f"
+HISTORICAL_SIGNING_KEY="RWTx5Zr1tiHQLwG9keckT0c45M3AGeHD6IvimQHpyRywVWGbP1aVSGav"
+SIGNATURE_TOOL="aead.dev/minisign/cmd/minisign@v0.2.1"
 CHECKS=(
-    "tls_verified", "object_lock_versioning", "real_compliance_version", "lost_ack_recovered",
+    "historical_minio_signature_verified", "historical_mc_signature_verified",
+    "cross_artifact_signature_denied", "tls_verified", "object_lock_versioning", "real_compliance_version", "lost_ack_recovered",
     "restart_incremental", "cursor_up_to_date", "tenant_bucket_separation",
     "writer_cross_tenant_read_denied", "writer_cross_tenant_write_denied",
     "writer_delete_denied", "root_protected_version_delete_denied", "root_retention_reduction_denied",
@@ -241,15 +246,36 @@ def run(root, server, mc, checks):
               min_remaining_seconds=86401)) and projection.read_bytes()==b"unexpected")
 
 
+def signature_valid(tool, binary, signature):
+    """Use the exact Minisign format and historical key in the supplier Dockerfile."""
+    result=subprocess.run([str(tool),"-Vqm",str(binary),"-x",str(signature),
+                           "-P",HISTORICAL_SIGNING_KEY],capture_output=True,timeout=30)
+    return result.returncode==0
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server",type=Path,required=True);parser.add_argument("--mc",type=Path,required=True)
+    parser.add_argument("--minisign",type=Path,required=True)
+    parser.add_argument("--server-signature",type=Path,required=True)
+    parser.add_argument("--mc-signature",type=Path,required=True)
     a=parser.parse_args();checks=[]
     report={"server_sha256":SERVER_SHA,"client_sha256":CLIENT_SHA,"scope":"historical-disposable-single-host",
+            "server_signature_sha256":SERVER_SIG_SHA,"client_signature_sha256":CLIENT_SIG_SHA,
+            "historical_signing_key":HISTORICAL_SIGNING_KEY,"signature_tool":SIGNATURE_TOOL,
             "status":"FAILED","checks":checks}
     try:
-        for path,expected in ((a.server,SERVER_SHA),(a.mc,CLIENT_SHA)):
-            need(digest(path.read_bytes())==expected,"Binary digest mismatch")
+        for path,expected in ((a.server,SERVER_SHA),(a.mc,CLIENT_SHA),
+                              (a.server_signature,SERVER_SIG_SHA),(a.mc_signature,CLIENT_SIG_SHA)):
+            need(digest(path.read_bytes())==expected,"Artifact digest mismatch")
+        tool=a.minisign.resolve()
+        for name,binary,sig in (("historical_minio_signature_verified",a.server,a.server_signature),
+                                ("historical_mc_signature_verified",a.mc,a.mc_signature)):
+            need(signature_valid(tool,binary.resolve(),sig.resolve()),name)
+            checks.append(name)
+        need(not signature_valid(tool,a.server.resolve(),a.mc_signature.resolve()),
+             "cross_artifact_signature_denied")
+        checks.append("cross_artifact_signature_denied")
         with tempfile.TemporaryDirectory(prefix="agentic-worm-") as tmp:
             run(Path(tmp),a.server.resolve(),a.mc.resolve(),checks)
         need(tuple(checks)==CHECKS,"Missing archive scenarios")

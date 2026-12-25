@@ -66,6 +66,8 @@ The [detached recovery and monitoring candidate](docs/SIEM_REMOTE_REFERENCE.md#d
 uses independently retained receipt pins to check retention or recover the
 exact normalized projection without the local intake DB. Real acceptance
 requires the expanded exact-head job; no live database or index replay.
+The historical WORM test binaries also have a candidate supplier-signature
+verification gate; they remain disposable, not production-supported storage.
 
 The [replacement standby candidate](docs/FAILOVER_REFERENCE.md#replacement-standby-and-second-controlled-promotion-candidate)
 extends the single-host replication lab with a fresh TLS base backup from the

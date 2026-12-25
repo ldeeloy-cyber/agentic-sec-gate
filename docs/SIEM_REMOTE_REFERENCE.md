@@ -311,3 +311,24 @@ The extended disposable TLS S3 job adds eight scenarios, including separate
 reader permissions, detached monitoring/recovery after the intake directory is
 unavailable, trusted receipt pin rejection, output conflicts and retention
 threshold. Exact-head CI must pass before reporting real results.
+
+The detached-recovery WORM job passed **25/25** on exact candidate
+`cfc7c140cd1a24fdc6a6dfb98e35150ee206bdfe` ([run 51784135793, job 160090214485](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51784135793/job/160090214485)),
+including read-only recovery after the local intake directory became
+unavailable. This remains single-host historical S3 compatibility evidence.
+
+### Historical WORM supplier signatures (candidate)
+
+The [historical MinIO release Dockerfile](https://github.com/minio/minio/blob/RELEASE.2025-09-07T16-13-09Z/Dockerfile.release)
+embeds public key `RWTx5Zr1tiHQLwG9keckT0c45M3AGeHD6IvimQHpyRywVWGbP1aVSGav`
+and uses `aead.dev/minisign/cmd/minisign@v0.2.1` for both server and client.
+The candidate pins exact GitHub release binary and detached signature
+digests, builds the same fixed-version verifier with the public Go module
+checksum database enabled, verifies both signatures and rejects a cross-file
+signature **before running either historical binary**. The report and
+showcase require both signature identities and all three additional checks.
+Only successful exact-head CI establishes signature verification against
+this historical key. This is not modern key-revocation verification,
+reproducible-build attestation, a production recommendation, or a signature
+for the Ollama models/evaluator packages. The binaries remain unsupported
+historical synthetic-only artifacts.

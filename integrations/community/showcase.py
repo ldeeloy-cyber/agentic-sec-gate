@@ -185,14 +185,19 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
         require(set(ha["checks"])==required,"Missing PostgreSQL HA scenario")
         rows.append(("PostgreSQL synchronous replica / fenced promotion","26 single-host reference scenarios passed"))
         archive=read_json(directory/"archive-report.json")
-        from integrations.wazuh.archive_lab import SERVER_SHA,CLIENT_SHA,CHECKS as ARCHIVE_CHECKS
+        from integrations.wazuh.archive_lab import (SERVER_SHA,CLIENT_SHA,SERVER_SIG_SHA,CLIENT_SIG_SHA,
+            HISTORICAL_SIGNING_KEY,SIGNATURE_TOOL,CHECKS as ARCHIVE_CHECKS)
         require(archive.get("server_sha256")==SERVER_SHA and archive.get("client_sha256")==CLIENT_SHA
+                and archive.get("server_signature_sha256")==SERVER_SIG_SHA
+                and archive.get("client_signature_sha256")==CLIENT_SIG_SHA
+                and archive.get("historical_signing_key")==HISTORICAL_SIGNING_KEY
+                and archive.get("signature_tool")==SIGNATURE_TOOL
                 and archive.get("scope")=="historical-disposable-single-host"
                 and archive.get("total")==len(ARCHIVE_CHECKS)
                 and scenario_count(archive,"archive-report.json")==len(ARCHIVE_CHECKS)
                 and tuple(archive["checks"])==ARCHIVE_CHECKS,"Invalid WORM archive evidence")
         rows.append(("S3 Object Lock COMPLIANCE archive",
-                     f"{len(ARCHIVE_CHECKS)} historical single-host synthetic scenarios passed; production pilot pending"))
+                     f"{len(ARCHIVE_CHECKS)} historical single-host scenarios including vendor signature checks; production pilot pending"))
 
 
     coverage=read_json(directory/"coverage-report.json")["totals"]["percent_covered_display"]
