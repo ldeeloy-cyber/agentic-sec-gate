@@ -206,3 +206,5 @@ A dedicated Linux Unix-domain socket service maps kernel peer UIDs to an adminis
 See the [community integration lab](docs/COMMUNITY_INTEGRATIONS.md) for isolated, live identity, policy, runtime, model, RAG, audit and inventory acceptance. No production endpoints or real data are needed. The package gate requires successful upstream tests and integrations; validate the exact candidate commit.
 
 For authorized PostgreSQL pilot endpoints, see the [read-only replication readiness probe](docs/FAILOVER_REFERENCE.md#read-only-preflight-for-an-authorized-multi-host-pilot). A successful sample is not multi-host HA or production acceptance.
+
+The SmolLM2 reference smoke test corroborates its exact local F16 weight against a recorded third-party [GGUF LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf); this is not a supplier signature or training provenance attestation. The observed BOM preserves those unknowns.

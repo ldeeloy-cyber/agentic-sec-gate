@@ -8,6 +8,7 @@ from benchmarks.model_utility import CASES, HELDOUT, corpus_identity, evaluate
 from gate_core import GateError
 from integrations.community.ml_bom_lab import PINNED_MODELS,build_observed_bom
 from model_gate import grounded_targets
+from integrations.provenance import lfs_corroboration as pointer
 
 
 def fixture():
@@ -16,7 +17,12 @@ def fixture():
         inventory={"model":model,"manifest_sha256":manifest,
                    "layers":[{"sha256":"a"*64,"size":100,"media_type":"application/test"}],
                    "evaluation_dataset":corpus_identity(cases)}
-        reports.append({"model":model,"manifest_sha256":manifest,"status":"PASSED","inventory":inventory})
+        report={"model":model,"manifest_sha256":manifest,"status":"PASSED","inventory":inventory}
+        if model==pointer.MODEL:
+            sha,size=pointer.parse_pointer(pointer.POINTER)
+            inventory["layers"]=[{"sha256":sha,"size":size,"media_type":pointer.MEDIA}]
+            report["weight_pointer_corroboration"]=pointer.expected(inventory)
+        reports.append(report)
     def utility(cases):
         def get(row):
             _,_,prompt,grant,_=row
@@ -36,6 +42,13 @@ def fixture():
 
 
 class ObservedBomTests(unittest.TestCase):
+    def test_missing_or_elevated_pointer_evidence_denied(self):
+        for value in (None,True):
+            reports,summary=fixture()
+            if value is None:reports[0].pop('weight_pointer_corroboration')
+            else:reports[0]['weight_pointer_corroboration']['publisher_signature_verified']=value
+            with self.subTest(value=value),self.assertRaises(GateError):build_observed_bom(reports,summary)
+
     def test_selected_path_present_only_on_exact_model_and_lineage_unknown(self):
         reports,summary=fixture()
         bom,counts,validated=build_observed_bom(reports,summary)

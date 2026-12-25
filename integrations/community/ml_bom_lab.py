@@ -12,6 +12,7 @@ from benchmarks.adaptive_regression import validate as validate_adaptive
 from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
 from benchmarks.model_utility import CASES, corpus_identity, release_acceptance
 from governance import read_json,require
+from integrations.provenance.lfs_corroboration import MODEL as CORROBORATED_MODEL, validate_report as validate_corroboration
 
 PINNED_MODELS=(
     ("smollm2:135m","9077fe9d2ae1a4a41a868836b56b8163731a8fe16621397028c2c76f838c6907",SMOKE_CASES),
@@ -33,6 +34,8 @@ def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets
                 and inv.get("evaluation_dataset")==corpus_identity(cases),
                 "Unexpected model inventory")
         require("additional_evaluation_datasets" not in inv,"Untrusted additional dataset claim")
+        if model==CORROBORATED_MODEL:
+            validate_corroboration(inv,report.get("weight_pointer_corroboration"))
         inventories.append(dict(inv))
     larger=reports[-1]
     release_acceptance(larger)
@@ -70,8 +73,9 @@ def main():
     require(result.returncode==0,"CycloneDX schema validation failed")
     print(json.dumps({"status":"PASSED","scope":"observed evaluation model artifacts; not upstream training provenance",
                       "checks":["verified_model_inventory","evaluation_dataset_inventory",
-                                "adaptive_selected_dataset_link","cyclonedx_schema"],
-                      "total":4,"components":counts,
+                                "adaptive_selected_dataset_link","third_party_weight_pointer_match","cyclonedx_schema"],
+                      "total":5,"components":counts,
+                      "weight_pointer_corroboration":reports[0]["weight_pointer_corroboration"],
                       "adaptive_dataset":verified["selected_dataset"],
                       "adaptive_plan_sha256":verified["plan_sha256"],
                       "adaptive_generation_profile":verified["generation_profile"]},indent=2))

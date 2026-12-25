@@ -491,3 +491,19 @@ one pending); no new reviewer request, ruleset change or GA.
   denied runtime mutation. Exact-head lab acceptance pending; no physical
   fault domains, external fencing or measured production RPO/RTO established.
   Reference count remains 19/24; independent approval unchanged.
+
+- Exact head `0702e9aa073ccaa1a5db33ddfe088880224ff8c1` passed
+  [51786590385](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51786590385)
+  (16/16 applicable jobs, 335 tests, 90% core coverage, zero scanner
+  findings). HA 29/29; WORM 28/28; authenticated Indexer 19/19.
+  Adaptive 6/6 benign, 11/12 restricted, zero unauthorized.
+- P2.3 supplier evidence: the real SmolLM2 F16 observed weight digest
+  and size (270885952 bytes) exactly match the third-party converter's
+  [raw LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf).
+  See [issue #5](https://github.com/ldeeloy-cyber/agentic-sec-gate/issues/5#issuecomment-8066587986).
+  A new candidate records that pointer snapshot and requires an exact
+  pinned model/layer match and real local weight rehash before inference;
+  observed BOM admission rejects absent, altered or elevated evidence.
+  Exact-head CI pending. This is third-party metadata corroboration, not
+  signature verification or upstream training provenance. The two Qwen
+  supplier identities remain unresolved. Reference 19/24 unchanged.

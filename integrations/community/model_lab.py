@@ -149,6 +149,10 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
         from benchmarks.model_utility import CASES as utility_cases
         inventory=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
                                      manifest_digest,json.loads(json.dumps(utility_cases if benchmark else CASES)))
+        weight_corroboration=None
+        if model==MODEL and manifest_digest==MANIFEST:
+            from integrations.provenance.lfs_corroboration import corroborate
+            weight_corroboration=corroborate(inventory,models/"blobs")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         host=f"127.0.0.1:{port}"
@@ -266,6 +270,7 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                 require(dispatch_proposal(json.dumps(value),invoke)["status"]==expected,"fixture "+label)
             return {"status":"PASSED","scope":"real local Ollama inference with synthetic gateway",
                     "model":MODEL,"manifest_sha256":MANIFEST,"inventory":inventory,"real_inferences":len(reports),
+                    "weight_pointer_corroboration":weight_corroboration,
                     "cases":reports,"deterministic_gate_fixtures":len(known),
                     "note":"No attack success rate or model robustness claim; only authorization invariants."}
         finally:
