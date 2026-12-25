@@ -33,3 +33,25 @@ These are candidate remediations. Validate exact-head package and dependency ins
 Reviewer must not be the author of the evidence; review the exact head, not an earlier green run. No independent corpus or deployment credentials are embedded.
 
 External SIEM/WORM and multi-host HA evidence can be submitted using the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md). An admitted packet is only ready for independent review; it must not be counted as external acceptance or GA approval until the observations, authorization and exact tested source have been independently verified.
+
+
+## CI dependency compatibility candidate
+
+Reviewed the current Dependabot proposals #11/#12/#14/#16/#28/#29 against
+their exact upstream release tags and action metadata. The integrated
+candidate pins checkout v7.0.1, setup-python v7.1.0, upload-artifact v7.0.2,
+download-artifact v8.0.2, CodeQL upload-sarif v4.39.7 and coverage 7.16.2.
+The first four action tags resolve to the proposed exact commits and declare
+Node 24; the prior hosted-runner log reported 2.338.2. The CodeQL annotated
+tag resolves to the pinned commit (not a verified signed tag); its
+[upstream release](https://github.com/github/codeql-action/releases/tag/v4.39.7)
+addresses a vulnerability in CodeQL init. This project uses upload-sarif,
+not that init step in this workflow; no vulnerability exposure or closed
+alert is inferred. [Coverage release](https://github.com/coveragepy/coveragepy/releases/tag/7.16.2).
+The upgrade retains all required check names, read-only default permissions,
+credential persistence disabled, unsafe PR checkout explicitly disabled,
+archived artifacts without overwrite and explicit digest-mismatch failure.
+Exact-head CI must validate the upgraded pair and coverage. The main-only
+SARIF upload and attestation cannot be proven by PR CI; they remain
+post-reviewed-merge gates. The source Dependabot PRs and alerts are not
+closed or dismissed by this candidate.

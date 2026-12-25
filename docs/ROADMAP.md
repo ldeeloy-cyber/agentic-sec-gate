@@ -542,3 +542,18 @@ one pending); no new reviewer request, ruleset change or GA.
   CI pending. No external pilot owner, real fault-domain evidence or signed
   external packet has been supplied. Main and review protections unchanged;
   19/24 reference tracker remains unchanged.
+
+- Exact head `ac374762ea960a0bc856c412a53a4e35c01b9290`
+  passed [51790413615](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51790413615):
+  16/16 applicable jobs, 352 tests, 90% core coverage, zero scanner
+  findings and separate real read-only recovery 1/1. Six synthetic
+  cryptographic pilot admission tests passed on all four Python versions;
+  no external observations, independent sign-off or production approval.
+- P0.2/GA supply-chain compatibility candidate: reconcile dependency
+  proposals #11/#12/#14/#16/#28/#29 with exact upstream tag commits,
+  checkout/setup-python and artifact pair upgraded together, CodeQL
+  upload-sarif patch, coverage tooling update. Confirmed tag identity
+  against upstream API, not publisher signatures. Static trust-boundary
+  regression tests and exact PR CI required; do not close the original PRs
+  or alerts, modify protected main, publish SARIF/attest on PR, or claim
+  main-only verification. Macro 19/24 reference scope remains unchanged.
