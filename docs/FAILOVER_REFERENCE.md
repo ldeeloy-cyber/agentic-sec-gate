@@ -192,3 +192,48 @@ This includes a fresh base backup from the promoted writer, verified TLS,
 renewed synchronous remote apply, exact replacement state, both previous
 writers fenced and a second successful promotion preserving STOP/replay
 protection and idempotent audit. All nodes were on a single disposable host.
+
+
+## Read-only preflight for an authorized multi-host pilot
+
+The standalone `integrations.community.postgres_ha_probe` samples both
+explicitly supplied PostgreSQL endpoints using a dedicated observer, not the
+application worker, operator or administrator. Provision the following role
+through the database administrator on the writer (replicated to the standby),
+with a secret provisioned through the approved credential process:
+
+```sql
+CREATE ROLE agentic_ha_observer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT pg_monitor TO agentic_ha_observer;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO agentic_ha_observer;
+```
+
+Do not grant this role runtime schema access or application privileges.
+Supply separate, owner-only PostgreSQL password files in owner-only
+directories; each entry must match the corresponding endpoint, database
+`postgres` and login `agentic_ha_observer`. Supply the approved endpoint TLS
+trust files. Run from the repository root, substituting authorized values:
+
+```sh
+python -m integrations.community.postgres_ha_probe \
+  --primary-host primary.example.invalid --primary-ca /trusted/primary.pem \
+  --primary-pgpass /private/primary/pgpass \
+  --standby-host standby.example.invalid --standby-ca /trusted/standby.pem \
+  --standby-pgpass /private/standby/pgpass \
+  --application agentic_standby --sender-host primary.internal.example.invalid \
+  --max-lag-bytes 16777216
+```
+
+The receiver's expected sender host is the actual replication connection
+host as configured on the standby, not necessarily the external writer
+endpoint. The probe uses hostname-verified TLS, a read-only transaction
+default, short timeouts, fixed catalog-only SQL, and requires matching
+cluster identity, primary/recovery roles, a unique synchronous TLS sender,
+streaming receiver and bounded observed replay lag. It emits a redacted
+JSON sample or a nonzero exit with a generic error. The sequential sample
+does not establish simultaneous consistency, worker session settings,
+physical host independence, quorum/fencing, RPO/RTO or production HA.
+Confirm these separately using the approved multi-host acceptance plan.
+The disposable lab exercises the probe against both replica generations
+and denies observer runtime mutation; the lab and candidate CI are not
+a multi-host pilot.

@@ -21,6 +21,7 @@ sys.path.insert(0,str(ROOT))
 from enterprise_runtime import fingerprint, PostgresLedger
 from gate_core import GateError
 from integrations.community.lab_credentials import memory_credentials, private_pgpass
+from integrations.community.postgres_ha_probe import Endpoint, probe
 
 IMAGE="postgres@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd"
 DATA="/var/lib/postgresql/data"
@@ -87,7 +88,7 @@ def run(root,cred_root):
     standby_cert,standby_key=cert(root,"standby","standby")
     replacement_cert,replacement_key=cert(root,"replacement","replacement")
     passwords={u:secrets.token_hex(24) for u in ("postgres","agentic_worker","agentic_reviewer",
-             "agentic_operator","agentic_auditor","agentic_replica")}
+             "agentic_operator","agentic_auditor","agentic_replica","agentic_ha_observer")}
     checks=[]
     def check(label,result):
         require(result,label);checks.append(label)
@@ -114,6 +115,8 @@ def run(root,cred_root):
         path=private_pgpass(directory,port,user,passwords[user])
         return {"PGHOST":"127.0.0.1","PGPORT":port,"PGDATABASE":"postgres","PGUSER":user,
                 "PGPASSFILE":str(path),"PGSSLMODE":"verify-full","PGSSLROOTCERT":str(ca)}
+    def observer(env):
+        return Endpoint(env["PGHOST"],int(env["PGPORT"]),env["PGSSLROOTCERT"],env["PGPASSFILE"])
     def query(sql,env):
         return command([psql,"-X","-qAt","-w","-v","ON_ERROR_STOP=1"],stdin=sql.encode(),
                        env={"PATH":os.defpath,"PGCONNECT_TIMEOUT":"2","PGGSSENCMODE":"disable",
@@ -142,11 +145,13 @@ def run(root,cred_root):
         wait_for(lambda:denied("SELECT 1;",{**pa,"PGSSLMODE":"disable"}),"Plaintext primary connection not denied")
         check("primary_verified_tls",query("SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid();",pa)=="t")
         roles=["CREATE ROLE agentic_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;"]
-        for user in ("agentic_worker","agentic_reviewer","agentic_operator","agentic_auditor","agentic_replica"):
+        for user in ("agentic_worker","agentic_reviewer","agentic_operator","agentic_auditor","agentic_replica","agentic_ha_observer"):
             roles.append("CREATE ROLE "+user+" LOGIN "+("REPLICATION " if user=="agentic_replica" else "")+
                          "PASSWORD '"+passwords[user]+"';")
         query(" ".join(roles),pa)
         query((ROOT/"integrations/enterprise/schema.sql").read_text(),pa)
+        query("GRANT pg_monitor TO agentic_ha_observer; "
+              "GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO agentic_ha_observer;",pa)
         # Physical base backup over separately verified TLS to a dedicated volume.
         command(["docker","create","--name",backup,"--network",network,"--user","postgres",
                  "-v",volume+":/replica","--entrypoint","pg_basebackup",IMAGE,
@@ -193,6 +198,10 @@ def run(root,cred_root):
                 "SELECT event_type||':'||database_actor FROM agentic.control_events ORDER BY event_id;"))
         expected=snapshot(pa)
         check("standby_exact_committed_state",snapshot(sa)==expected)
+        check("read_only_primary_standby_probe",probe(observer(penv["agentic_ha_observer"]),
+              observer(senv["agentic_ha_observer"]),"agentic_standby","primary")["status"]=="OBSERVED_SYNCHRONOUS_REPLICATION")
+        check("observer_runtime_mutation_denied",denied("SELECT agentic.stop_runtime();",penv["agentic_ha_observer"])
+              and denied("SELECT agentic.stop_runtime();",senv["agentic_ha_observer"]) and snapshot(pa)==expected)
         check("standby_read_only",denied("SELECT agentic.stop_runtime();",senv["agentic_operator"]))
         # The old writer is killed and independently observed stopped BEFORE any
         # promotion. This is disposable container fencing, not a production quorum.
@@ -246,6 +255,8 @@ def run(root,cred_root):
         check("replacement_synchronous_remote_apply",True)
         check("replacement_exact_committed_state",snapshot(ra)==expected and
               denied("SELECT agentic.stop_runtime();",renv["agentic_operator"]))
+        check("read_only_replacement_probe",probe(observer(senv["agentic_ha_observer"]),
+              observer(renv["agentic_ha_observer"]),"agentic_replacement","standby")["status"]=="OBSERVED_SYNCHRONOUS_REPLICATION")
         # Exercise a second controlled failure with both previous writers fenced.
         command(["docker","kill","--signal","KILL",standby])
         check("both_prior_writers_fenced",all(command(["docker","inspect","-f","{{.State.Running}}",name])=="false"

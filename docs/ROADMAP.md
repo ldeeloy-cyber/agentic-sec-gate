@@ -476,3 +476,18 @@ one pending); no new reviewer request, ruleset change or GA.
   pending. This addresses one lab dependency's provenance, not upstream
   model/training or evaluator attestation; production support and external
   pilot remain open. Macro 19/24 unchanged.
+
+- Exact head `ab432d32cb9cf1490923c19b030beb598d3b7ef5` passed
+  [51785088302](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51785088302)
+  (16/16 applicable jobs); WORM 28/28 verified both historical MinIO vendor
+  signatures and rejected a signature from the other artifact. This does not
+  establish current vendor support/revocation, independent model provenance
+  or production infrastructure.
+- HA candidate: add a standalone read-only PostgreSQL readiness probe with
+  dedicated least-privilege monitoring login, hostname-verified TLS, observed
+  writer/replica role, matching cluster identity, synchronous TLS sender /
+  matching upstream receiver and bounded sequential WAL replay lag. Three
+  additional reference scenarios target both generations of replica and
+  denied runtime mutation. Exact-head lab acceptance pending; no physical
+  fault domains, external fencing or measured production RPO/RTO established.
+  Reference count remains 19/24; independent approval unchanged.
