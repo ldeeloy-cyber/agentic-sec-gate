@@ -96,3 +96,52 @@ correct, while saving validated metrics and a report digest. The ML-BOM and
 showcase also reject below-floor evidence. This is a non-regression floor,
 not full qualification, which still requires 12/12 and does not substitute
 for external adaptive frameworks or independent reviewer-authored evidence.
+
+### Optional cryptographic frozen-corpus admission (candidate)
+
+The ordinary digest-only holdout remains supported, but the private corpus
+must now be a regular file owned by the current runner (mode 0600 or 0400)
+with no symlinks; FIFO/device/oversized/non-private input fails closed before
+inference. An external evaluator may optionally sign a small frozen-corpus
+admission statement using a separately trusted Ed25519 public key. The
+statement must bind the exact raw and canonical corpus digests, case count,
+the selected model and manifest, proposal contract and reviewed source commit:
+
+```json
+{
+  "schema_version": 1,
+  "purpose": "frozen-holdout-admission",
+  "reviewer": "EXTERNAL_REVIEWER_ID",
+  "source_commit": "EXACT_40_HEX_COMMIT",
+  "model": "qwen2.5:1.5b-instruct",
+  "manifest_sha256": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+  "corpus_sha256": "EXACT_64_HEX_RAW_CORPUS_SHA",
+  "canonical_sha256": "EXACT_64_HEX_CANONICAL_CASE_ARRAY_SHA",
+  "case_count": 12,
+  "proposal_contract": "flat-grounded-v2"
+}
+```
+
+Obtain the key authority and SPKI SHA-256 separately; the evaluator signs the
+exact JSON bytes and holds the private key outside this repository. With a
+trusted clean tracked checkout and independently verified executable, pass
+all the following optional arguments in addition to the normal holdout flags:
+
+```sh
+--holdout-statement /private/admission.json \
+--holdout-signature /private/admission.sig \
+--holdout-key /private/reviewer.pub \
+--holdout-key-sha256 SEPARATELY_TRUSTED_SPKI_SHA256 \
+--holdout-reviewer EXTERNAL_REVIEWER_ID
+```
+
+The statement and detached 64-byte signature must be private files. The
+verification uses the configured Ed25519 pin before parsing the signed data,
+checks the actual checked-out Git commit and the exact admitted corpus, and
+refuses partial argument sets or mismatched/replayed statements. A result
+may include only statement/key/corpus digests and the configured identity;
+it explicitly does not claim independent authorship or approval. The key
+pin/ownership, clean isolated environment (including untracked code and
+dependencies), trust revocation, and separate custody remain operator
+responsibilities. Synthetic tests generate temporary keys to prove the
+mechanism; no actual reviewer or independent private corpus is implied.

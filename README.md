@@ -68,6 +68,11 @@ extends the single-host replication lab with a fresh TLS base backup from the
 promoted writer, renewed synchronous protection and a second fenced promotion.
 It requires 26 exact-run scenarios; multi-host HA remains unqualified.
 
+The optional [signed independent holdout admission](docs/REVIEWER_HOLDOUT.md#optional-cryptographic-frozen-corpus-admission-candidate)
+binds an externally signed frozen dataset to the reviewed source commit and
+selected model. The operator must independently establish signer authority;
+synthetic key tests do not establish an independent evaluation.
+
 ## Architecture
 
 ```mermaid

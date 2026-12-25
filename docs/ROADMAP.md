@@ -424,3 +424,23 @@ the macro count.
   administrative deletion assertion; the corrected test recognizes explicit
   refusal codes and verifies preserved bytes/retention. Whole-run and later
   exact-head qualification must still be independently verified.
+
+- PostgreSQL expanded actual acceptance: head `dfa7bc8d2aff553fd1995aed514f5a18a7d56f2a`,
+  [26/26 real checks](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782444338/job/160084760542).
+  Two controlled promotions, replacement synchronous standby, exact STOP,
+  quota and audit preservation, both previous writers remain fenced. Single
+  host only; no multi-host availability claim.
+- P1 independent holdout admission candidate: private regular-file admission
+  (no FIFO, symlink or world-readable corpus), optional externally pinned
+  Ed25519 statement authenticating the exact frozen dataset, source commit,
+  selected manifest and proposal contract before inference. Synthetic keys
+  exercise real signature checks and stale/wrong-scope rejection. No
+  independent key, corpus, approval or supplier signature has been provided
+  or invented; the explicit 19/24 reference count is unchanged.
+
+Full WORM-integrated run [51782198160](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782198160)
+on `82acee408d550c99de9158e72f76723801afefce` passed 16/16 applicable jobs
+(323 unit tests, 90% measured core coverage, zero scanner findings, schema-valid
+consolidated BOM and showcase). Main-only attest/publish jobs were skipped as
+expected. The expanded HA and signed holdout candidates require their own
+full exact-head CI; passing historical jobs are not a substitute.

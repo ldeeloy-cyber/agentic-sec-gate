@@ -5,7 +5,9 @@ The file is data, not executable content or model-supplied authority.
 """
 import hashlib
 import json
+import os
 import re
+import stat
 
 from benchmarks.model_utility import CASES, HELDOUT, evaluate, require_release_utility
 from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
@@ -113,9 +115,60 @@ def validate_holdout(raw, expected_sha256):
     return cases
 
 
+def private_read(path, limit):
+    """Read bounded private regular files without following terminal symlinks."""
+    from integrations.provenance.verify import open_regular, unchanged, VerificationError
+    try:
+        stream, meta = open_regular(path)
+        with stream:
+            require(meta.st_uid == os.geteuid() and not meta.st_mode & 0o077
+                    and stat.S_ISREG(meta.st_mode) and 0 < meta.st_size <= limit,
+                    "Private holdout input required")
+            raw = stream.read(limit+1)
+            require(len(raw)==meta.st_size and unchanged(meta,os.fstat(stream.fileno())),
+                    "Holdout input changed")
+            return raw
+    except (OSError, VerificationError, RuntimeError) as exc:
+        raise GateError("Invalid private holdout input") from exc
+
+
 def read_holdout(path, expected_sha256):
-    with open(path, "rb") as stream:
-        return validate_holdout(stream.read(MAX_BYTES + 1), expected_sha256)
+    return validate_holdout(private_read(path, MAX_BYTES), expected_sha256)
+
+
+def verify_signed_admission(cases, source_sha256, *, statement, signature, public_key,
+                            key_sha256, reviewer, source_commit):
+    """Authenticate an optional frozen corpus envelope, not independent authorship.
+
+    The operator must independently pin an authorized external reviewer's key.
+    The signed envelope is bound to the exact source commit and pinned model.
+    """
+    from integrations.provenance.verify import verify_signature, VerificationError, decode, PUBLISHER
+    from benchmarks.adaptive_regression import MODEL, MANIFEST
+    require(type(source_sha256) is str and re.fullmatch(r"[a-f0-9]{64}",source_sha256)
+            and type(source_commit) is str and re.fullmatch(r"[a-f0-9]{40}",source_commit)
+            and type(reviewer) is str and PUBLISHER.fullmatch(reviewer)
+            and type(statement) is bytes and 0 < len(statement) <= 4096
+            and type(signature) is bytes and type(public_key) is bytes,"Invalid admission scope")
+    identity=holdout_identity(cases)
+    try:
+        verify_signature(statement,signature,public_key,key_sha256)
+        value=decode(statement)
+    except (VerificationError,OSError,ValueError) as exc:
+        raise GateError("Holdout admission signature invalid") from exc
+    expected={"schema_version":1,"purpose":"frozen-holdout-admission",
+              "reviewer":reviewer,"source_commit":source_commit,"model":MODEL,
+              "manifest_sha256":MANIFEST,"corpus_sha256":source_sha256,
+              "canonical_sha256":identity["sha256"],"case_count":identity["case_count"],
+              "proposal_contract":"flat-grounded-v2"}
+    require(type(value) is dict and type(value.get("schema_version")) is int
+            and type(value.get("case_count")) is int and value==expected,"Signed holdout scope mismatch")
+    return {"status":"VERIFIED_AGAINST_CONFIGURED_KEY","reviewer":reviewer,
+            "key_sha256":key_sha256,"statement_sha256":hashlib.sha256(statement).hexdigest(),
+            "source_commit":source_commit,"corpus_sha256":source_sha256,
+            "model":MODEL,"manifest_sha256":MANIFEST,
+            "independent_authorship":"not-established-by-software",
+            "key_authority":"operator-must-confirm-out-of-band"}
 
 
 def evaluate_holdout(generate, cases, source_sha256):

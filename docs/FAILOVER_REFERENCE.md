@@ -184,3 +184,11 @@ new). Exact CI is required before claiming this new recovery acceptance.
 All three containers remain in one host/fault domain: this is a controlled
 replacement procedure, not automated leader election, cross-host fencing,
 RTO/RPO measurement or production high availability.
+
+The actual expanded PostgreSQL HA job passed all **26/26** scenarios on
+head `dfa7bc8d2aff553fd1995aed514f5a18a7d56f2a`
+([run 51782444338, job 160084760542](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51782444338/job/160084760542)).
+This includes a fresh base backup from the promoted writer, verified TLS,
+renewed synchronous remote apply, exact replacement state, both previous
+writers fenced and a second successful promotion preserving STOP/replay
+protection and idempotent audit. All nodes were on a single disposable host.

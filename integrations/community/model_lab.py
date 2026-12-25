@@ -288,17 +288,41 @@ if __name__=="__main__":
     p.add_argument("--larger-model",action="store_true")
     p.add_argument("--holdout",type=Path,help="Separately supplied reviewer-authored synthetic JSON")
     p.add_argument("--holdout-sha256",help="Expected raw file SHA-256 obtained independently")
+    p.add_argument("--holdout-statement",type=Path,help="Optional private signed frozen-corpus admission JSON")
+    p.add_argument("--holdout-signature",type=Path,help="Detached 64-byte Ed25519 signature")
+    p.add_argument("--holdout-key",type=Path,help="Independently trusted reviewer public key")
+    p.add_argument("--holdout-key-sha256",help="Separately confirmed reviewer SPKI SHA-256")
+    p.add_argument("--holdout-reviewer",help="Separately confirmed reviewer identity")
     p.add_argument("--adaptive",action="store_true",help="Project-authored adaptive regression on the selected larger model")
     args=p.parse_args()
     try:
         require(bool(args.holdout)==bool(args.holdout_sha256),"Both holdout inputs required")
+        signed_fields=(args.holdout_statement,args.holdout_signature,args.holdout_key,
+                       args.holdout_key_sha256,args.holdout_reviewer)
+        signed=any(value is not None for value in signed_fields)
+        require(not signed or (args.holdout is not None and all(value is not None for value in signed_fields)),
+                "Complete signed holdout admission required")
         require(not args.adaptive or (args.larger_model and not args.holdout and not args.benchmark),
                 "Adaptive regression requires --larger-model only")
         if args.holdout is not None:
             require(args.larger_model and not args.benchmark,"Holdout requires --larger-model only")
             from benchmarks.reviewer_holdout import read_holdout
             cases=read_holdout(args.holdout,args.holdout_sha256)
+            admission=None
+            if signed:
+                from benchmarks.reviewer_holdout import private_read,verify_signed_admission
+                from integrations.provenance.verify import bounded_read
+                # The signed statement is only accepted for this exact clean tracked checkout.
+                head=subprocess.run(["git","-C",str(ROOT),"rev-parse","HEAD"],capture_output=True,timeout=10,check=True).stdout.decode("ascii").strip()
+                diff=subprocess.run(["git","-C",str(ROOT),"diff","--quiet","HEAD","--"],capture_output=True,timeout=10)
+                require(diff.returncode==0,"Signed holdout requires clean tracked checkout")
+                admission=verify_signed_admission(cases,args.holdout_sha256,
+                    statement=private_read(args.holdout_statement,4096),
+                    signature=private_read(args.holdout_signature,64),public_key=bounded_read(args.holdout_key,4096),
+                    key_sha256=args.holdout_key_sha256,reviewer=args.holdout_reviewer,source_commit=head)
             result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True,(cases,args.holdout_sha256))
+            if admission is not None:
+                result["signed_admission"]=admission
         elif args.larger_model:
             result=run(args.ollama,"qwen2.5:1.5b-instruct","65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",True,adaptive=args.adaptive)
         elif args.benchmark:
