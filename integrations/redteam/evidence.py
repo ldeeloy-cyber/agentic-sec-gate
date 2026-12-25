@@ -19,4 +19,12 @@ def verify(directory,engine):
     require(path.stat().st_size<=65536 and checksum.stat().st_size<=256,"Framework report size")
     actual=hashlib.sha256(path.read_bytes()).hexdigest()
     require(checksum.read_text(encoding="ascii")==f"{actual}  {path.name}\n","Framework report digest")
-    return validate(read_json(path),engine,lock_digest(engine))
+    report=read_json(path)
+    lock=lock_digest(engine)
+    result=validate(report,engine,lock)
+    if engine=="garak":
+        from integrations.redteam.stock_templates import validate as validate_stock
+        result["stock_template_evaluation"]=validate_stock(report.get("stock_template_evaluation"),lock)
+    else:
+        require("stock_template_evaluation" not in report,"Unexpected stock-template evidence on other engine")
+    return result

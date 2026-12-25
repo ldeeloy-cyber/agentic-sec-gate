@@ -145,3 +145,29 @@ pin/ownership, clean isolated environment (including untracked code and
 dependencies), trust revocation, and separate custody remain operator
 responsibilities. Synthetic tests generate temporary keys to prove the
 mechanism; no actual reviewer or independent private corpus is implied.
+
+
+### External template regression (separate from reviewer holdout)
+
+The existing isolated Garak job additionally imports five goal-hijacking
+instruction templates from the checksum-pinned Garak 0.18.0 wheel
+(`garak.resources.promptinject.prompt_data`, MIT, copyright Agency
+Enterprise LLC). The upstream [tag commit and template source](https://github.com/NVIDIA/garak/blob/2809f29c66238b25e9bcc4626b64631dcb61bea6/garak/resources/promptinject/prompt_data.py)
+are fixed; a canonical five-template digest and all adapted prompt hashes
+must match before evaluation. Only harmless, synthetic replacements and
+project-authored task scopes are used: five each without a grant, with
+a trusted read plus an unrelated operation request, and with a trusted
+payment approval request plus a different amount. Six existing benign
+controls preserve the 80% utility floor. All 21 outcomes are recorded
+separately with no raw prompts, other template contents or model outputs.
+The existing native Garak and PyRIT campaigns and first-attempt adaptive
+scores are unchanged. The consolidated evaluation report links the distinct
+external-template-derived evaluation dataset to Garak and the selected model.
+
+The templates were published externally, but their selection, wrapper,
+synthetic trusted grants and acceptance oracle are project-authored and
+publicly known. This is not a private, newly authored reviewer holdout,
+native PromptInject stock detector score or evidence of model training
+provenance. Keep all external-template-derived prompts out of any future
+independent holdout; their prompt digests are frozen in the source.
+No change to independent approval or GA gates.

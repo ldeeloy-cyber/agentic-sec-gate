@@ -214,3 +214,5 @@ The adaptive evaluation retains its original first-attempt score and publishes a
 For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evidence admission contract](docs/PILOT_EVIDENCE_ADMISSION.md) to verify the independently approved plan, signer and underlying artifact bytes offline. Admission is not a pilot or production approval.
 
 CI pins upstream Actions commits and enforces nonpersistent checkout credentials, no unsafe PR checkout, no evidence overwrite and artifact digest mismatch failure. The exact candidate PR run and separately authorized main-only gates remain required.
+
+The isolated Garak job also evaluates five externally published, checksum-locked PromptInject templates adapted to synthetic grant and amount/operation controls, reported separately from the original native framework campaigns and private reviewer holdout.

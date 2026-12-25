@@ -45,7 +45,7 @@ class EvaluationProvenanceTests(unittest.TestCase):
                 evidence(root, different)
                 bom_bytes, report_bytes = ep.build(root, SOURCE, WORKFLOW, RUN)
                 bom, summary = json.loads(bom_bytes), json.loads(report_bytes)
-                self.assertEqual(summary["components"]["data"], 6 if different else 5)
+                self.assertEqual(summary["components"]["data"], 7 if different else 6)
                 self.assertEqual(summary["framework_unique_datasets"], 2 if different else 1)
                 self.assertEqual(summary["components"]["application"], 2)
                 self.assertEqual(summary["bom_sha256"], ep.sha(bom_bytes))
@@ -60,7 +60,11 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     dataset = "dataset:"+f["dataset"]["sha256"]
                     model = "model:"+rt.MODEL
                     evaluator = f"evaluator:{f['engine']}:{f['version']}"
-                    self.assertEqual(deps[evaluator],[model,dataset])
+                    stock="dataset:"+summary["stock_template_evaluation"]["selected_dataset"]["sha256"]
+                    self.assertEqual(deps[evaluator],[model,dataset,stock] if f["engine"]=="garak" else [model,dataset])
+                    self.assertIn(stock,deps[model])
+                    self.assertNotIn(stock,deps["model:smollm2:135m"])
+                    self.assertFalse(summary["stock_template_evaluation"]["independent"])
                     self.assertIn(dataset,deps[model])
                     self.assertIn({"ref":dataset},components[model]["modelCard"]["modelParameters"]["datasets"])
                     self.assertNotIn(dataset,deps["model:smollm2:135m"])
@@ -68,7 +72,7 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     self.assertEqual(f["lock_sha256"],ep.lock_digest(f["engine"]))
 
     def test_bad_input_fails_closed(self):
-        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing","recovery_sha","recovery_rehashed"):
+        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing","recovery_sha","recovery_rehashed","stock_missing","stock_forged"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp); evidence(root)
                 source=SOURCE
@@ -87,6 +91,11 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     write(root,ep.RECOVERY,data,True)
                 elif mutation=="framework_sha":
                     (root/"redteam-garak-report.json").write_text("{}")
+                elif mutation in ("stock_missing","stock_forged"):
+                    data=report("garak")
+                    if mutation=="stock_missing":data.pop("stock_template_evaluation")
+                    else:data["stock_template_evaluation"]["independent"]=True
+                    write(root,"redteam-garak-report.json",data,True)
                 else:
                     data=report("garak")
                     data["framework" if mutation=="engine" else "lock_sha256"]="not-valid"

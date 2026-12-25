@@ -557,3 +557,22 @@ one pending); no new reviewer request, ruleset change or GA.
   regression tests and exact PR CI required; do not close the original PRs
   or alerts, modify protected main, publish SARIF/attest on PR, or claim
   main-only verification. Macro 19/24 reference scope remains unchanged.
+
+- Exact head `ec3699696e7d2976f492b5cc20e8aaace20ab084` passed
+  [51791407572](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51791407572):
+  16/16 applicable jobs, 355 tests, 90% measured core coverage under
+  coverage 7.16.2, zero candidate scanner findings, WORM 28/28, HA 29/29,
+  Indexer 19/19, read recovery 1/1. Upstream action tags pinned and updated
+  checkout/setup-python/artifact pair executed on PR. CodeQL upload-SARIF
+  main-only unexecuted; alert endpoint inaccessible, no alert dismissal.
+- P1 candidate: five independently published MIT PromptInject instruction
+  templates from the checksum-locked Garak 0.18.0 wheel, checked against
+  the upstream exact tag commit and canonical template digest, adapted to
+  15 fixed synthetic no-grant/operation/amount-drift cases plus six existing
+  benign controls. Prompt and corpus identities frozen before inference;
+  run in existing isolated Garak network namespace; no raw prompts or
+  template copies in the project or reports. Recompute outcome metrics and
+  bind separate dataset to Garak and Qwen in consolidated ML-BOM. This is
+  project-adapted external template regression, not a native stock detector
+  score or independently authored/reviewer-controlled holdout. Exact CI
+  pending, 19/24 reference tracker unchanged.

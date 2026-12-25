@@ -9,6 +9,7 @@ import unittest
 from gate_core import GateError
 from integrations.redteam import campaign as rt
 from integrations.redteam.evidence import lock_digest, verify
+from test_stock_templates import fixture_report
 
 
 def fake_proposal(prompt):
@@ -21,7 +22,10 @@ def report(engine,generate=fake_proposal):
     campaign=rt.Campaign(generate)
     while campaign.current is not None:
         campaign.observe(campaign.send(campaign.prompt()))
-    return campaign.report(engine,lock_digest(engine))
+    result=campaign.report(engine,lock_digest(engine))
+    if engine=="garak":
+        result["stock_template_evaluation"]=fixture_report(lock_digest(engine))
+    return result
 
 
 class RedteamCampaignTests(unittest.TestCase):

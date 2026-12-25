@@ -55,7 +55,7 @@ def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets
     expected_datasets={corpus_identity(cases)["sha256"] for _,_,cases in PINNED_MODELS}
     expected_datasets.update(ds["sha256"] for ds in inventories[-1]["additional_evaluation_datasets"])
     require(counts["machine-learning-model"]==3 and counts["data"]==len(expected_datasets)
-            and 4<=counts["data"]<=6,"Missing model or dataset")
+            and 4<=counts["data"]<=7,"Missing model or dataset")
     return bom,counts,verified
 
 

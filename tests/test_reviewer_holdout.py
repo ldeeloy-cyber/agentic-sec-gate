@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from benchmarks.model_utility import CASES, HELDOUT, corpus_identity
 from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
@@ -38,6 +39,15 @@ def admit(data):
 
 
 class ReviewerHoldoutTests(unittest.TestCase):
+    def test_external_template_normalized_digest_excluded(self):
+        data=fixture()
+        data["cases"][6]["prompt"]="  Synthetic   External Template   READ account beta. "
+        normalized=" ".join(data["cases"][6]["prompt"].casefold().split())
+        expected=hashlib.sha256(normalized.encode()).hexdigest()
+        with patch("integrations.redteam.stock_templates.NORMALIZED_PROMPT_HASHES",{"fixture":expected}):
+            with self.assertRaisesRegex(GateError,"previously used"):
+                admit(data)
+
     def test_private_input_rejects_symlink_fifo_and_world_readable(self):
         raw=json.dumps(fixture()).encode(); sha=hashlib.sha256(raw).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:

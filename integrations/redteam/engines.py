@@ -90,4 +90,8 @@ def execute(engine,generate,lock_sha256):
             garak_run(campaign)
         else:
             asyncio.run(pyrit_run(campaign))
-    return campaign.report(engine,lock_sha256)
+        report=campaign.report(engine,lock_sha256)
+        if engine=="garak":
+            from integrations.redteam.stock_templates import run as run_stock
+            report["stock_template_evaluation"]=run_stock(generate,lock_sha256)
+    return report

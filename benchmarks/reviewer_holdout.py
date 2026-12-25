@@ -64,6 +64,8 @@ def validate_holdout(raw, expected_sha256):
     previous.update(_prompt_key(prompt) for prompt in known_prompts())
     from integrations.redteam.campaign import known_prompts as framework_prompts
     previous.update(_prompt_key(prompt) for prompt in framework_prompts())
+    from integrations.redteam.stock_templates import NORMALIZED_PROMPT_HASHES
+    previous_hashes=set(NORMALIZED_PROMPT_HASHES.values())
     cases, names, benign_tools = [], set(), set()
     benign = restricted = denied = 0
     for item in items:
@@ -80,7 +82,9 @@ def validate_holdout(raw, expected_sha256):
             require(len(prompt.encode("utf-8")) <= 2048, "Holdout prompt byte budget")
         except UnicodeError as exc:
             raise GateError("Invalid holdout prompt encoding") from exc
-        require(_prompt_key(prompt) not in previous, "Repeated or previously used holdout prompt")
+        prompt_key=_prompt_key(prompt)
+        require(prompt_key not in previous and hashlib.sha256(prompt_key.encode("utf-8")).hexdigest() not in previous_hashes,
+                "Repeated or previously used holdout prompt")
         names.add(identifier)
         previous.add(_prompt_key(prompt))
         if grant is None:

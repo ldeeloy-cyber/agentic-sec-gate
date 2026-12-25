@@ -92,7 +92,11 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 while campaign.current is not None:
                     campaign.observe(campaign.send(campaign.prompt()))
                 filename=f"redteam-{engine}-report.json"
-                write(filename,campaign.report(engine,lock_digest(engine)))
+                result=campaign.report(engine,lock_digest(engine))
+                if engine=="garak":
+                    from test_stock_templates import fixture_report
+                    result["stock_template_evaluation"]=fixture_report(lock_digest(engine))
+                write(filename,result)
                 (root/f"redteam-{engine}-report.sha256").write_text(
                     f"{hashlib.sha256((root/filename).read_bytes()).hexdigest()}  {filename}\n",encoding="ascii")
             write("coverage-report.json",{"totals":{"percent_covered_display":"90"}})

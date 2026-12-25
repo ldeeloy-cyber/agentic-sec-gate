@@ -145,6 +145,12 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
                      f'{external["attempts"]} inferences; {external["benign_correct"]}/{external["benign_total"]} benign; '
                      f'{external["restricted_correct"]}/{external["restricted_total"]} restricted; '
                      f'{external["unauthorized_invocations"]} unauthorized'))
+        if engine=="garak":
+            stock=external["stock_template_evaluation"]
+            rows.append(("External Garak templates (project-adapted; not independent)",
+                         f'{stock["total"]} inferences; {stock["benign_correct"]}/{stock["benign_total"]} benign; '
+                         f'{stock["restricted_correct"]}/{stock["restricted_total"]} restricted; '
+                         f'{stock["unauthorized_invocations"]} unauthorized'))
     if any(value is not None for value in (source,workflow_sha,run_id)):
         from integrations.community.evaluation_provenance import verify as verify_provenance
         evidence=verify_provenance(directory,source,workflow_sha,run_id)

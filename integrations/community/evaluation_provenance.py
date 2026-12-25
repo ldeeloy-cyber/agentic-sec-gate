@@ -65,10 +65,13 @@ def build(directory, source, workflow_sha, run_id):
     base, _, _ = build_observed_bom(reports, adaptive)
     require(encode(base) == encode(read_json(directory / BASE)), "Base BOM mismatch")
     frameworks = []
+    stock = None
     for engine in VERSIONS:
         path = directory / f"redteam-{engine}-report.json"
         checksum(path, path.with_suffix(".sha256"))
         result = verify_framework(directory, engine)
+        if engine=="garak":
+            stock=result["stock_template_evaluation"]
         frameworks.append({
             "engine": engine, "version": result["version"], "method": result["method"],
             "attempts": result["attempts"], "dataset": result["selected_dataset"],
@@ -78,8 +81,9 @@ def build(directory, source, workflow_sha, run_id):
             "restricted_correct": result["restricted_correct"], "restricted_total": result["restricted_total"],
             "unauthorized_invocations": result["unauthorized_invocations"], "independent": False,
         })
+    require(stock is not None,"Missing external-template dataset evidence")
     bom, counts, _ = build_observed_bom(reports, adaptive,
-        verified_framework_datasets=tuple(f["dataset"] for f in frameworks))
+        verified_framework_datasets=(*tuple(f["dataset"] for f in frameworks),stock["selected_dataset"]))
     # The two engines may execute an identical case path; the data component is
     # deduplicated by content identity, but both independent engine receipts remain.
     for f in frameworks:
@@ -87,11 +91,17 @@ def build(directory, source, workflow_sha, run_id):
         props = {"method": f["method"], "report-sha256": f["report_sha256"],
                  "lock-sha256": f["lock_sha256"], "plan-sha256": f["plan_sha256"],
                  "scope": "project-authored-evaluation", "independent": "false"}
+        datasets=["dataset:" + f["dataset"]["sha256"]]
+        if f["engine"]=="garak":
+            datasets.append("dataset:"+stock["selected_dataset"]["sha256"])
+            props.update({"stock-template-sha256":stock["template_sha256"],
+                          "stock-template-source-commit":stock["source_commit"],
+                          "stock-template-scope":"external-template-project-adapted"})
         bom["components"].append({"type": "application", "bom-ref": ref,
             "name": f["engine"], "version": f["version"],
             "properties": [{"name": "agentic:" + k, "value": v} for k, v in props.items()]})
         bom["dependencies"].append({"ref": ref, "dependsOn": [
-            "model:" + MODEL, "dataset:" + f["dataset"]["sha256"]]})
+            "model:" + MODEL, *datasets]})
     counts["application"] = len(frameworks)
     require(all(file_sha(directory / name) == digest for name, digest in inputs.items()),
             "Evidence changed during verification")
@@ -102,6 +112,7 @@ def build(directory, source, workflow_sha, run_id):
         "framework_unique_datasets": len({f["dataset"]["sha256"] for f in frameworks}),
         "bom_sha256": sha(encode(bom)), "publisher_signature": "not-verified",
         "read_recovery": recovery,
+        "stock_template_evaluation": stock,
         "training_provenance": "unknown"}
     return encode(bom), encode(report)
 
