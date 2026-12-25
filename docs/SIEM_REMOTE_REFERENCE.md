@@ -332,3 +332,5 @@ this historical key. This is not modern key-revocation verification,
 reproducible-build attestation, a production recommendation, or a signature
 for the Ollama models/evaluator packages. The binaries remain unsupported
 historical synthetic-only artifacts.
+
+For real externally administered deployments, collect separate authorized remote control records and measured retention/reconciliation results under the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md#siemworm-controls). Successful offline admission is not an independent pilot sign-off.

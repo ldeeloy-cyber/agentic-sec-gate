@@ -526,3 +526,19 @@ one pending); no new reviewer request, ruleset change or GA.
   provenance. Exact-head CI pending. This is not a production retry feature,
   new independent evidence or an upgraded first-attempt qualification.
   Macro remains 19/24, 4 partial, 1 pending.
+
+- Exact head `c64363248d7ff87798451468323a6b6a23aea931` passed
+  [51789491798](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51789491798)
+  with 16/16 applicable jobs, 346 unit tests, 90% core coverage and zero
+  candidate scanner findings. Real Qwen2.5 recovered 1/1 eligible read
+  utility failure separately, with 0 unauthorized invocations. Original
+  adaptive 6/6 benign, 11/12 restricted and not fully qualified remain
+  unchanged. Recovery is laboratory-only, not independent.
+- P2.2/P2.3 candidate: [signed external pilot evidence admission](PILOT_EVIDENCE_ADMISSION.md)
+  verifies independently pinned approved plan/source/key, real Ed25519
+  signature, exact SIEM/WORM or multi-host HA control coverage, claimed
+  thresholds and private evidence artifact bytes. Returns ADMITTED_FOR_REVIEW,
+  never pilot approval; tests use synthetic keys and artifacts. Exact-head
+  CI pending. No external pilot owner, real fault-domain evidence or signed
+  external packet has been supplied. Main and review protections unchanged;
+  19/24 reference tracker remains unchanged.

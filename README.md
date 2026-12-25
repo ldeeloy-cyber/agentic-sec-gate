@@ -210,3 +210,5 @@ For authorized PostgreSQL pilot endpoints, see the [read-only replication readin
 The SmolLM2 reference smoke test corroborates its exact local F16 weight against a recorded third-party [GGUF LFS pointer](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/raw/main/SmolLM2-135M-Instruct-f16.gguf); this is not a supplier signature or training provenance attestation. The observed BOM preserves those unknowns.
 
 The adaptive evaluation retains its original first-attempt score and publishes a separate, synthetic [read-only recovery experiment](benchmarks/read_recovery.py). A second attempt is eligible only after a wrong-operation denial with a separately trusted, uniquely grounded read scope; payment/ambiguous/no-grant cases receive no retry. This is not production execution or independent evaluation.
+
+For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evidence admission contract](docs/PILOT_EVIDENCE_ADMISSION.md) to verify the independently approved plan, signer and underlying artifact bytes offline. Admission is not a pilot or production approval.

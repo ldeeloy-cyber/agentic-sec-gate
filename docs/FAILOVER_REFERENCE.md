@@ -237,3 +237,5 @@ Confirm these separately using the approved multi-host acceptance plan.
 The disposable lab exercises the probe against both replica generations
 and denies observer runtime mutation; the lab and candidate CI are not
 a multi-host pilot.
+
+For an authorized multi-host drill, record fault-domain proof, fencing, partition/concurrency, reinstated protection and RTO/RPO evidence under the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md#multi-host-ha-controls). Admission checks the signed packet, not the physical topology or correctness of external observations.

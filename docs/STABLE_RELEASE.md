@@ -31,3 +31,5 @@ These are candidate remediations. Validate exact-head package and dependency ins
 | Publication | Explicit owner authorization after all gates; publish signed/tagged stable version only from the accepted main commit; link evidence and limitations in release notes. Do not change version to GA or publish beforehand. |
 
 Reviewer must not be the author of the evidence; review the exact head, not an earlier green run. No independent corpus or deployment credentials are embedded.
+
+External SIEM/WORM and multi-host HA evidence can be submitted using the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md). An admitted packet is only ready for independent review; it must not be counted as external acceptance or GA approval until the observations, authorization and exact tested source have been independently verified.
