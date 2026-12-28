@@ -51,6 +51,11 @@ class EvaluationProvenanceTests(unittest.TestCase):
                 self.assertEqual(summary["bom_sha256"], ep.sha(bom_bytes))
                 self.assertEqual(summary["publisher_signature"], "not-verified")
                 self.assertEqual(summary["training_provenance"], "unknown")
+                self.assertEqual([x["model"] for x in summary["corroborated_weights"]],
+                                 ["smollm2:135m","qwen2.5:0.5b-instruct"])
+                self.assertEqual(summary["uncorroborated_weights"],["qwen2.5:1.5b-instruct"])
+                self.assertTrue(all(not x["publisher_signature_verified"] and not x["training_provenance_verified"]
+                                    for x in summary["corroborated_weights"]))
                 self.assertEqual(summary["read_recovery"]["retried"],0)
                 self.assertIn(ep.RECOVERY,summary["inputs_sha256"])
                 deps = {x["ref"]:x["dependsOn"] for x in bom["dependencies"]}
@@ -72,7 +77,7 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     self.assertEqual(f["lock_sha256"],ep.lock_digest(f["engine"]))
 
     def test_bad_input_fails_closed(self):
-        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing","recovery_sha","recovery_rehashed","stock_missing","stock_forged"):
+        for mutation in ("adaptive_sha","framework_sha","engine","lock","base","source","missing","recovery_sha","recovery_rehashed","stock_missing","stock_forged","pointer_missing","pointer_elevated"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp); evidence(root)
                 source=SOURCE
@@ -91,6 +96,11 @@ class EvaluationProvenanceTests(unittest.TestCase):
                     write(root,ep.RECOVERY,data,True)
                 elif mutation=="framework_sha":
                     (root/"redteam-garak-report.json").write_text("{}")
+                elif mutation in ("pointer_missing","pointer_elevated"):
+                    data=json.loads((root/ep.MODELS[1]).read_text())
+                    if mutation=="pointer_missing":data.pop("weight_pointer_corroboration")
+                    else:data["weight_pointer_corroboration"]["publisher_signature_verified"]=True
+                    write(root,ep.MODELS[1],data)
                 elif mutation in ("stock_missing","stock_forged"):
                     data=report("garak")
                     if mutation=="stock_missing":data.pop("stock_template_evaluation")

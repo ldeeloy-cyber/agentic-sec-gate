@@ -14,6 +14,7 @@ from benchmarks.adaptive_regression import MODEL, MANIFEST
 from benchmarks.read_recovery import validate as validate_recovery
 from governance import read_json, require
 from integrations.community.ml_bom_lab import build_observed_bom
+from integrations.provenance.lfs_corroboration import RECORDS
 from integrations.redteam.campaign import VERSIONS, plan_digest
 from integrations.redteam.evidence import lock_digest, verify as verify_framework
 
@@ -113,6 +114,8 @@ def build(directory, source, workflow_sha, run_id):
         "bom_sha256": sha(encode(bom)), "publisher_signature": "not-verified",
         "read_recovery": recovery,
         "stock_template_evaluation": stock,
+        "corroborated_weights": [r["weight_pointer_corroboration"] for r in reports if r["model"] in RECORDS],
+        "uncorroborated_weights": [r["model"] for r in reports if r["model"] not in RECORDS],
         "training_provenance": "unknown"}
     return encode(bom), encode(report)
 

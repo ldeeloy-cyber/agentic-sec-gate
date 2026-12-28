@@ -79,3 +79,7 @@ a rehashed altered report, wrong run, or missing evidence fails closed. No
 publisher signature, upstream training lineage or production certification is
 asserted. Local synthetic regression tests validate the join and rejection
 paths; live exact-head CI is required for acceptance.
+
+## Second third-party byte-identity corroboration (Qwen 0.5B)
+
+On December 28, 2026, the public academic-course mirror `purdue-ie336/qwen2.5-0.5b-instruct-GGUF` exposed a raw LFS pointer at uploader commit `2a8a617dc126c234cb7db6acf9f7e996a2e86be8`. The [revision-pinned pointer](https://huggingface.co/purdue-ie336/qwen2.5-0.5b-instruct-GGUF/raw/2a8a617dc126c234cb7db6acf9f7e996a2e86be8/qwen2.5-0.5b-instruct-Q4_K_M.gguf) identifies SHA-256 `c5396e06af294bd101b30dce59131a76d2b773e76950acc870eda801d3ab0515`, exactly 397807936 bytes. Both values match the observed Ollama inventory in run 51793686909. The uploader describes a mirror of Ollama's quantization, **not a publisher signature**; the publisher's official GGUF files use different quantization/byte identities. The exact pointer is recorded before new CI; `model_lab` rehashes the actual local binary, the observed and consolidated BOM require the exact report, bind the source/digest/commit to only that model and retain unknown training provenance and unverified supplier signature for all three models. The selected Qwen 1.5B remains uncorroborated by an exact independent file pointer. No third-party weights are downloaded from the mirror or substituted. Exact new CI required.

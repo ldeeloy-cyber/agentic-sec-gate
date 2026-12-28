@@ -18,8 +18,8 @@ def fixture():
                    "layers":[{"sha256":"a"*64,"size":100,"media_type":"application/test"}],
                    "evaluation_dataset":corpus_identity(cases)}
         report={"model":model,"manifest_sha256":manifest,"status":"PASSED","inventory":inventory}
-        if model==pointer.MODEL:
-            sha,size=pointer.parse_pointer(pointer.POINTER)
+        if model in pointer.RECORDS:
+            sha,size=pointer.parse_pointer(pointer.RECORDS[model][3])
             inventory["layers"]=[{"sha256":sha,"size":size,"media_type":pointer.MEDIA}]
             report["weight_pointer_corroboration"]=pointer.expected(inventory)
         reports.append(report)
@@ -43,11 +43,14 @@ def fixture():
 
 class ObservedBomTests(unittest.TestCase):
     def test_missing_or_elevated_pointer_evidence_denied(self):
-        for value in (None,True):
-            reports,summary=fixture()
-            if value is None:reports[0].pop('weight_pointer_corroboration')
-            else:reports[0]['weight_pointer_corroboration']['publisher_signature_verified']=value
-            with self.subTest(value=value),self.assertRaises(GateError):build_observed_bom(reports,summary)
+        for index in (0,1):
+            for value in (None,True):
+                reports,summary=fixture()
+                if value is None:reports[index].pop('weight_pointer_corroboration')
+                else:reports[index]['weight_pointer_corroboration']['publisher_signature_verified']=value
+                with self.subTest(index=index,value=value),self.assertRaises(GateError):build_observed_bom(reports,summary)
+        reports,summary=fixture();reports[-1]['weight_pointer_corroboration']=reports[0]['weight_pointer_corroboration']
+        with self.assertRaises(GateError):build_observed_bom(reports,summary)
 
     def test_selected_path_present_only_on_exact_model_and_lineage_unknown(self):
         reports,summary=fixture()
@@ -64,6 +67,11 @@ class ObservedBomTests(unittest.TestCase):
             self.assertEqual({"ref":ref} in datasets,model==adaptive.MODEL)
             self.assertIn({"name":"agentic:publisher-signature","value":"not-verified"},item["properties"])
             self.assertIn({"name":"agentic:training-provenance","value":"unknown"},item["properties"])
+            properties={p["name"]:p["value"] for p in item["properties"]}
+            if model in pointer.RECORDS:
+                self.assertEqual(properties["agentic:third-party-pointer-source"],pointer.RECORDS[model][1])
+                self.assertEqual(properties["agentic:third-party-weight-sha256"],pointer.parse_pointer(pointer.RECORDS[model][3])[0])
+            else:self.assertNotIn("agentic:third-party-pointer-source",properties)
         self.assertNotIn("additional_evaluation_datasets",reports[-1]["inventory"])
 
     def test_wrong_digest_model_path_or_untrusted_dataset_fails_closed(self):

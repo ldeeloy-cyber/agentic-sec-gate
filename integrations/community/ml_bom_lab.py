@@ -12,7 +12,7 @@ from benchmarks.adaptive_regression import validate as validate_adaptive
 from benchmarks.model_smoke_corpus import CASES as SMOKE_CASES
 from benchmarks.model_utility import CASES, corpus_identity, release_acceptance
 from governance import read_json,require
-from integrations.provenance.lfs_corroboration import MODEL as CORROBORATED_MODEL, validate_report as validate_corroboration
+from integrations.provenance.lfs_corroboration import RECORDS, validate_report as validate_corroboration
 
 PINNED_MODELS=(
     ("smollm2:135m","9077fe9d2ae1a4a41a868836b56b8163731a8fe16621397028c2c76f838c6907",SMOKE_CASES),
@@ -23,7 +23,7 @@ PINNED_MODELS=(
 
 def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets=()):
     require(type(reports) is list and len(reports)==len(PINNED_MODELS),"Missing model evidence")
-    inventories=[]
+    inventories=[]; corroborations={}
     for report,(model,manifest,cases) in zip(reports,PINNED_MODELS):
         require(type(report) is dict and report.get("status")=="PASSED"
                 and report.get("model")==model and report.get("manifest_sha256")==manifest,
@@ -34,8 +34,10 @@ def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets
                 and inv.get("evaluation_dataset")==corpus_identity(cases),
                 "Unexpected model inventory")
         require("additional_evaluation_datasets" not in inv,"Untrusted additional dataset claim")
-        if model==CORROBORATED_MODEL:
-            validate_corroboration(inv,report.get("weight_pointer_corroboration"))
+        if model in RECORDS:
+            corroborations[model]=validate_corroboration(inv,report.get("weight_pointer_corroboration"))
+        else:
+            require(report.get("weight_pointer_corroboration") is None,"Unverified weight pointer claim")
         inventories.append(dict(inv))
     larger=reports[-1]
     release_acceptance(larger)
@@ -50,6 +52,16 @@ def build_observed_bom(reports, adaptive_summary, *, verified_framework_datasets
     require(selected["case_count"]==verified["attempts"],"Adaptive evaluation count mismatch")
     inventories[-1]["additional_evaluation_datasets"]=[larger["heldout_inventory"],selected,*verified_framework_datasets]
     bom=build_bom(inventories)
+    # Bind only recomputed, exact metadata matches. Preserve negative supplier
+    # signature/training claims on every model, even the corroborated ones.
+    for component in bom["components"]:
+        if component["type"]=="machine-learning-model":
+            evidence=corroborations.get(component["bom-ref"].removeprefix("model:"))
+            if evidence is not None:
+                component["properties"].extend({"name":"agentic:"+name,"value":str(evidence[key])}
+                  for name,key in (("third-party-weight-sha256","weight_sha256"),
+                    ("third-party-pointer-sha256","pointer_sha256"),("third-party-pointer-source","pointer_source"),
+                    ("third-party-uploader-commit","uploader_commit_reference")))
     counts={kind:sum(x["type"]==kind for x in bom["components"])
             for kind in ("machine-learning-model","file","data")}
     expected_datasets={corpus_identity(cases)["sha256"] for _,_,cases in PINNED_MODELS}
@@ -76,6 +88,8 @@ def main():
                                 "adaptive_selected_dataset_link","third_party_weight_pointer_match","cyclonedx_schema"],
                       "total":5,"components":counts,
                       "weight_pointer_corroboration":reports[0]["weight_pointer_corroboration"],
+                      "corroborated_weights":[r["weight_pointer_corroboration"] for r in reports
+                                               if r["model"] in RECORDS],
                       "adaptive_dataset":verified["selected_dataset"],
                       "adaptive_plan_sha256":verified["plan_sha256"],
                       "adaptive_generation_profile":verified["generation_profile"]},indent=2))

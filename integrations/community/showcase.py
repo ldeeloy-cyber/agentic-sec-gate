@@ -163,6 +163,9 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
         recovery=evidence["read_recovery"]
         rows.append(("Separate read-only recovery experiment (not independent)",
                      f'{recovery["recovered"]}/{recovery["retried"]} retries recovered; first-attempt scores unchanged'))
+        rows.append(("Third-party exact weight pointer corroboration (not publisher attestations)",
+                     f'{len(evidence["corroborated_weights"])} matched; '
+                     f'{len(evidence["uncorroborated_weights"])} unresolved'))
         rows.append(("Upstream training lineage / publisher signatures","Unknown / not verified"))
         indexer=read_json(directory/"indexer-report.json")
         from integrations.wazuh.indexer_lab import IMAGE

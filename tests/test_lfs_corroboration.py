@@ -14,7 +14,27 @@ def inventory():
             "layers":[{"media_type":c.MEDIA,"sha256":sha,"size":size}]}
 
 
+def qwen_inventory():
+    sha,size=c.parse_pointer(c.QWEN_POINTER)
+    return {"model":c.QWEN_MODEL,"manifest_sha256":c.QWEN_MANIFEST,
+            "layers":[{"media_type":c.MEDIA,"sha256":sha,"size":size}]}
+
+
 class CorroborationTests(unittest.TestCase):
+    def test_qwen_pointer_exact_hash_size_and_revision(self):
+        inv=qwen_inventory()
+        with patch.object(c,"audit_artifact") as check:
+            result=c.corroborate(inv,Path("/fixture/blobs"))
+        check.assert_called_once_with(Path("/fixture/blobs"),result["weight_sha256"],397807936)
+        self.assertEqual(result["uploader_commit_reference"],c.QWEN_COMMIT)
+        self.assertIn(c.QWEN_COMMIT,result["pointer_source"])
+        self.assertFalse(result["publisher_signature_verified"])
+        self.assertFalse(result["training_provenance_verified"])
+        self.assertEqual(c.validate_report(inv,result),result)
+        with self.assertRaises(GateError):c.validate_report(inv,c.expected(inventory()))
+        inv["layers"][0]["size"]+=1
+        with self.assertRaises(GateError):c.expected(inv)
+
     def test_exact_pointer_and_rehash(self):
         with patch.object(c,"audit_artifact") as check:
             result=c.corroborate(inventory(),Path("/fixture/blobs"))

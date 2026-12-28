@@ -150,8 +150,8 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
         inventory=observed_inventory(model,(models/"manifests/registry.ollama.ai/library"/name/tag).read_bytes(),
                                      manifest_digest,json.loads(json.dumps(utility_cases if benchmark else CASES)))
         weight_corroboration=None
-        if model==MODEL and manifest_digest==MANIFEST:
-            from integrations.provenance.lfs_corroboration import corroborate
+        from integrations.provenance.lfs_corroboration import RECORDS,corroborate
+        if model in RECORDS and manifest_digest==RECORDS[model][0]:
             weight_corroboration=corroborate(inventory,models/"blobs")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
@@ -214,7 +214,8 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                     require(response.get("done") is True and type(response.get("response")) is str,"inference incomplete")
                     return response["response"]
                 baseline=evaluate(generate)
-                result={**baseline,"model":model,"manifest_sha256":manifest_digest,"inventory":inventory}
+                result={**baseline,"model":model,"manifest_sha256":manifest_digest,"inventory":inventory,
+                        "weight_pointer_corroboration":weight_corroboration}
                 if model=="qwen2.5:1.5b-instruct":
                     from benchmarks.model_utility import HELDOUT
                     result["proposal_contract"]="flat-grounded-v2"

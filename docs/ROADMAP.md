@@ -602,3 +602,20 @@ one pending); no new reviewer request, ruleset change or GA.
   #22 needs truly independent fault domains and measured failover/failback;
   #24 needs current independent approval and protected-main verification.
   Deadline is a target, not grounds to claim absence of evidence as success.
+
+- Exact head `fd931b42ee92c0d8275228c487f29f7fe4560c27` passed
+  [52402507110](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52402507110):
+  365 tests, 16/16 applicable jobs, zero trusted-diff findings; all four
+  Python matrix jobs passed. Local registry anti-replay tests pass with
+  real synthetic signatures; no real external pilot evidence admitted.
+  External-template regression remains 6/6 benign, 8/15 restricted and
+  zero unauthorized invocations. HA 29/29 and Indexer 19/19 remain lab scope.
+- P1 supply-chain candidate: Qwen2.5 0.5B Ollama weight SHA-256 and exact
+  397807936-byte length match a public academic-course mirror LFS pointer
+  at pinned commit `2a8a617dc126c234cb7db6acf9f7e996a2e86be8`. Extend real
+  staged-file rehash and strict report validation to both SmolLM2 and Qwen
+  0.5B, bind model-specific third-party pointer metadata in both BOMs,
+  report 2/3 matches separately from publisher and training verification;
+  no weight substitution or supplier claim. Exact-head CI pending. Qwen 1.5B
+  exact external pointer and all signed supplier/training evidence remain
+  unverified; macro count unchanged.
