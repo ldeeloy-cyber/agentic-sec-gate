@@ -576,3 +576,29 @@ one pending); no new reviewer request, ruleset change or GA.
   project-adapted external template regression, not a native stock detector
   score or independently authored/reviewer-controlled holdout. Exact CI
   pending, 19/24 reference tracker unchanged.
+
+### Final qualification checkpoint — December 28, 2026
+
+- Exact head `4ac9962237b8ce35eabef2d405e903f9e5cea851` passed
+  [51793686909](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/51793686909):
+  16/16 applicable jobs, 361 unit tests; Garak and PyRIT native adapter
+  campaigns each 5/5 benign, 6/6 restricted, zero unauthorized invocations.
+  The distinct external template regression yielded 6/6 benign and 8/15
+  restricted, zero unauthorized invocations. Five no-grant cases denied;
+  four wrong-operation and three wrong-amount proposals denied safely, not
+  utility successes. Full restricted qualification and the genuinely
+  independent holdout remain pending.
+- P2.2/P2.3 candidate: require an operator-retained, private receipt registry
+  for CLI pilot intake, including a nonce hash and atomic no-overwrite
+  admission after full signature/artifact verification. Reject concurrent
+  duplicate submissions, nonce reuse across distinct plans, symlink entries
+  and unsafe permissions. A retained local receipt is not cross-host replay
+  prevention, immutable storage, or independently witnessed external evidence.
+  Exact new CI pending; macro remains 19/24 reference, 4 partial, 1 pending.
+- Target 2026-12-31 00:00 America/Sao_Paulo: prioritize actual authorized
+  external evidence without changing acceptance criteria. #16 needs an
+  independent private holdout; #18 needs remote SIEM/WORM evidence; #20
+  needs signed publisher/training provenance or verifiable upstream evidence;
+  #22 needs truly independent fault domains and measured failover/failback;
+  #24 needs current independent approval and protected-main verification.
+  Deadline is a target, not grounds to claim absence of evidence as success.

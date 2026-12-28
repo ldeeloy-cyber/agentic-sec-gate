@@ -16,8 +16,9 @@ exact tested source commit and authorized owner's **Ed25519 SPKI DER SHA-256**
 through the trusted approval channel, not from the untrusted evidence packet.
 Use a fresh, independently assigned, unpredictable 32-byte nonce encoded in
 lowercase hex for each plan. A new run/plan, different commit, owner or threshold
-requires a new signed statement. The nonce is a scope binding, not an online
-one-time-use registry or timestamp verification.
+requires a new signed statement and unused nonce. The verifier consumes the
+nonce in one independently governed local admission registry. This is not an
+online cross-host registry, trusted timestamp or production approval.
 
 The approved plan is exact JSON bytes with these keys and types; use the
 actual independently approved values, never a fabricated value:
@@ -120,7 +121,12 @@ the owner's approved signing process can use `openssl pkeyutl -sign -rawin`
 with the statement and private key. A signer with an HSM uses its approved
 equivalent. The expected pin must originate independently of that packet.
 
-From the project checkout, an authorized verifier runs:
+Before admission, the authorized verifier creates a dedicated owner-only
+receipt directory (mode 0700) on local storage that supports atomic hard links
+and directory fsync. It must be separate from the raw artifact directory;
+use the same registry for every plan/gate and preserve it under the approved
+retention, backup and access-control policy. Do not use a disposable directory,
+untrusted filesystem or a restored older snapshot. From the project checkout:
 
 ```sh
 python -m integrations.provenance.pilot_admission \
@@ -128,12 +134,19 @@ python -m integrations.provenance.pilot_admission \
   --source-commit "$AUTHORIZED_COMMIT" \
   --statement /private/pilot-statement.json --signature /private/pilot.sig \
   --public-key /trusted/owner-public.pem --key-sha256 "$APPROVED_OWNER_SPKI_SHA256" \
-  --artifacts /private/pilot-evidence
+  --artifacts /private/pilot-evidence --receipt-directory /private/admission-registry
 ```
 
 The reader performs an offline plan pin, exact commit, signer key, signature,
 scope, control coverage, claimed measurement limits, private regular-file
-and exact artifact hash/length verification. It emits a redacted
+and exact artifact hash/length verification. Only after those checks does it
+atomically publish a complete mode-0600 receipt named by the SHA-256 of the
+decoded nonce, using a no-replacement hard link and fsync. An existing nonce
+entry (even a symlink), concurrent duplicate or storage failure fails closed.
+The registry does not store raw nonces, artifacts or private paths. The CLI
+requires the registry; library-only calls without it are dry verification and
+explicitly return `receipt_recorded=false`. Successful CLI output includes
+`receipt_recorded=true` and the opaque `admission_id`. It emits a redacted
 `ADMITTED_FOR_REVIEW` summary or nonzero exit. It never emits raw artifacts,
 credentials or private file paths. The evidence owner/reviewer still
 independently validates the actual artifact contents, authenticates the
@@ -144,3 +157,12 @@ and `production_acceptance=false`. It is not a substitute for a current
 GitHub approval, genuine independent holdout, supplier attestation, or
 verified-main GA release. Synthetic unit tests exercise the contract and
 real signature validation; the tests do not certify any external environment.
+
+The local registry prevents replay only while retained and used by all relevant
+verifiers. It is not independently immutable: a privileged owner may delete
+or roll it back, and separate registries do not coordinate. A crash/storage
+failure after publication may leave a consumed nonce even if no success was
+returned. Investigate through the approved registry owner and preserve the
+receipt; do not delete it to retry. For distributed pilots, retain receipts in
+independently governed immutable storage and coordinate admission with the
+authorized verifier; those operational controls are not qualified by this CLI.

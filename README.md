@@ -211,7 +211,7 @@ The SmolLM2 reference smoke test corroborates its exact local F16 weight against
 
 The adaptive evaluation retains its original first-attempt score and publishes a separate, synthetic [read-only recovery experiment](benchmarks/read_recovery.py). A second attempt is eligible only after a wrong-operation denial with a separately trusted, uniquely grounded read scope; payment/ambiguous/no-grant cases receive no retry. This is not production execution or independent evaluation.
 
-For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evidence admission contract](docs/PILOT_EVIDENCE_ADMISSION.md) to verify the independently approved plan, signer and underlying artifact bytes offline. Admission is not a pilot or production approval.
+For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evidence admission contract](docs/PILOT_EVIDENCE_ADMISSION.md) to verify the independently approved plan, signer and underlying artifact bytes offline. CLI admission requires a retained, private local nonce registry with atomic no-replacement receipts; dry library verification is not replay protected. Admission is not a pilot or production approval, and an independently governed registry is still required for real pilots.
 
 CI pins upstream Actions commits and enforces nonpersistent checkout credentials, no unsafe PR checkout, no evidence overwrite and artifact digest mismatch failure. The exact candidate PR run and separately authorized main-only gates remain required.
 

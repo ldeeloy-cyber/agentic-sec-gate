@@ -1,5 +1,6 @@
 """Real synthetic Ed25519 packet tests; never external pilot evidence."""
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -29,6 +30,7 @@ class PilotAdmissionTests(unittest.TestCase):
         self.pin=digest(openssl("pkey","-pubin","-in",self.public,"-outform","DER"))
         self.plan=self.root/"plan";self.statement=self.root/"statement";self.sig=self.root/"signature"
         self.artifacts=self.root/"artifacts";self.artifacts.mkdir(mode=0o700)
+        self.receipts=self.root/"receipts";self.receipts.mkdir(mode=0o700)
         self.make("multi-host-ha")
 
     def make(self,gate):
@@ -74,6 +76,7 @@ class PilotAdmissionTests(unittest.TestCase):
             self.assertFalse(result["production_acceptance"])
             self.assertFalse(result["independent_observation_verified"])
             self.assertTrue(result["review_required"])
+            self.assertFalse(result["receipt_recorded"])
             self.assertNotIn("synthetic private test",json.dumps(result))
             self.assertNotIn(str(self.root),json.dumps(result))
 
@@ -135,3 +138,55 @@ class PilotAdmissionTests(unittest.TestCase):
         self.plan_value["scope"]="production"
         self.write_plan();self.value["plan_sha256"]=self.plan_pin;self.value["scope"]="production";self.sign()
         with self.assertRaises(VerificationError):self.admit()
+
+    def test_atomic_receipt_rejects_replay_even_across_plans(self):
+        receipt=self.admit(receipt_directory=self.receipts)
+        self.assertTrue(receipt["receipt_recorded"])
+        self.assertFalse(receipt["production_acceptance"])
+        name="nonce-"+digest(bytes.fromhex(self.plan_value["run_nonce"]))+".json"
+        path=self.receipts/name
+        raw=path.read_bytes()
+        self.assertEqual(json.loads(raw),receipt)
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        self.assertNotIn(self.plan_value["run_nonce"],raw.decode())
+        self.assertNotIn("synthetic private test",raw.decode())
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.receipts)
+        self.make("siem-worm")  # a distinct, signed plan, same nonce
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.receipts)
+        self.assertEqual(path.read_bytes(),raw)
+        self.plan_value["run_nonce"]="c"*64;self.write_plan()
+        self.value.update(run_nonce="c"*64,plan_sha256=self.plan_pin);self.sign()
+        self.assertTrue(self.admit(receipt_directory=self.receipts)["receipt_recorded"])
+        self.assertEqual(len(list(self.receipts.iterdir())),2)
+
+    def test_failed_signature_or_unsafe_registry_writes_nothing(self):
+        self.statement.write_bytes(self.statement.read_bytes()+b" ")
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.receipts)
+        self.assertEqual(list(self.receipts.iterdir()),[])
+        self.sign()
+        self.receipts.chmod(0o755)
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.receipts)
+        self.receipts.chmod(0o700)
+        link=self.root/"linked-registry";link.symlink_to(self.receipts,target_is_directory=True)
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=link)
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.artifacts)
+        self.assertEqual(list(self.receipts.iterdir()),[])
+
+    def test_existing_receipt_symlink_is_not_replaced_or_followed(self):
+        target=self.root/"outside";target.write_bytes(b"untouched")
+        name="nonce-"+digest(bytes.fromhex(self.plan_value["run_nonce"]))+".json"
+        path=self.receipts/name;path.symlink_to(target)
+        with self.assertRaises(VerificationError):self.admit(receipt_directory=self.receipts)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(target.read_bytes(),b"untouched")
+        self.assertEqual(list(self.receipts.iterdir()),[path])
+
+    def test_two_concurrent_admissions_only_one_receipt(self):
+        def run():
+            try:return self.admit(receipt_directory=self.receipts)
+            except VerificationError:return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(lambda _:run(),range(2)))
+        self.assertEqual(sum(x is not None for x in outcomes),1)
+        files=list(self.receipts.iterdir());self.assertEqual(len(files),1)
+        self.assertEqual(json.loads(files[0].read_bytes()),next(x for x in outcomes if x))

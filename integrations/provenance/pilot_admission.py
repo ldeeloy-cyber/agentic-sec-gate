@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
 
@@ -145,8 +146,53 @@ def verify_artifact(directory,sha256,size):
                 "Pilot artifact integrity mismatch")
 
 
+def record_receipt(directory,nonce,result):
+    """Atomically consume a nonce in one trusted, private local registry.
+
+    A receipt is not independent evidence or a release decision. The owner
+    must protect the registry from deletion, rollback and unauthorized writes.
+    """
+    root=private_directory(directory)
+    before=root.stat()
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    temp=".admission-"+secrets.token_hex(16)
+    admission_id=sha(bytes.fromhex(digest(nonce)))
+    name="nonce-"+admission_id+".json"
+    receipt={**result,"receipt_recorded":True,"admission_id":admission_id}
+    created=False
+    try:
+        meta=os.fstat(fd)
+        require((meta.st_dev,meta.st_ino)==(before.st_dev,before.st_ino)
+                and stat.S_ISDIR(meta.st_mode) and meta.st_uid==os.geteuid()
+                and not meta.st_mode&0o077,"Unsafe admission registry")
+        payload=(json.dumps(receipt,sort_keys=True,allow_nan=False)+"\n").encode()
+        require(len(payload)<=4096,"Admission receipt size limit")
+        out=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+        created=True
+        with os.fdopen(out,"wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Publish only complete, synced bytes; the kernel rejects replacement
+        # even for two concurrent admissions or an existing symlink/dir.
+        try:
+            os.link(temp,name,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
+        except FileExistsError:
+            require(False,"Pilot run nonce already consumed in this registry")
+        os.unlink(temp,dir_fd=fd)
+        created=False
+        os.fsync(fd)
+        return receipt
+    finally:
+        try:
+            if created:
+                os.unlink(temp,dir_fd=fd)
+        finally:
+            os.close(fd)
+
+
 def admit(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
-          public_key_path,key_sha256,artifact_directory):
+          public_key_path,key_sha256,artifact_directory,receipt_directory=None):
     plan_raw=bounded_read(plan_path,4096)
     plan=validate_plan(plan_raw,plan_sha256,source_commit,key_sha256)
     raw=bounded_read(statement_path,32768)
@@ -158,17 +204,22 @@ def admit(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
     root=private_directory(artifact_directory)
     for sha256,size in artifacts.items():
         verify_artifact(root,sha256,size)
-    return {"status":"ADMITTED_FOR_REVIEW","scope":SCOPE,"gate":plan["gate"],
+    result={"status":"ADMITTED_FOR_REVIEW","scope":SCOPE,"gate":plan["gate"],
             "source_commit":source_commit,"plan_sha256":plan_sha256,
             "statement_sha256":sha(raw),"owner_key_sha256":key_sha256,
             "verified_artifact_count":len(artifacts),"claimed_measurements":claims["measurements"],
             "signature_valid_against_configured_key":True,"independent_observation_verified":False,
-            "production_acceptance":False,"review_required":True}
+            "production_acceptance":False,"review_required":True,"receipt_recorded":False}
+    if receipt_directory is None:
+        return result  # library-only dry verification; no replay protection
+    registry=private_directory(receipt_directory)
+    require(registry!=root,"Admission registry must be separate from raw evidence")
+    return record_receipt(registry,plan["run_nonce"],result)
 
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    for arg in ("plan","statement","signature","public-key","artifacts"):
+    for arg in ("plan","statement","signature","public-key","artifacts","receipt-directory"):
         p.add_argument("--"+arg,type=Path,required=True)
     for arg in ("plan-sha256","source-commit","key-sha256"):
         p.add_argument("--"+arg,required=True)
@@ -176,7 +227,8 @@ def main(argv=None):
     try:
         result=admit(plan_path=a.plan,plan_sha256=a.plan_sha256,source_commit=a.source_commit,
                      statement_path=a.statement,signature_path=a.signature,public_key_path=a.public_key,
-                     key_sha256=a.key_sha256,artifact_directory=a.artifacts)
+                     key_sha256=a.key_sha256,artifact_directory=a.artifacts,
+                     receipt_directory=a.receipt_directory)
         print(json.dumps(result,sort_keys=True,allow_nan=False))
         return 0
     except Exception:
