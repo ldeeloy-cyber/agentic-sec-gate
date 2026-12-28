@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from integrations.provenance import pilot_admission as p
+from integrations.provenance import pilot_admission as p, pilot_review as r
 from integrations.provenance.verify import VerificationError
 
 
@@ -190,3 +190,176 @@ class PilotAdmissionTests(unittest.TestCase):
         self.assertEqual(sum(x is not None for x in outcomes),1)
         files=list(self.receipts.iterdir());self.assertEqual(len(files),1)
         self.assertEqual(json.loads(files[0].read_bytes()),next(x for x in outcomes if x))
+
+
+    def make_review(self,*,record_owner=True):
+        if record_owner:
+            self.owner_receipt=self.admit(receipt_directory=self.receipts)
+            name="nonce-"+self.owner_receipt["admission_id"]+".json"
+            self.owner_receipt_path=self.receipts/name
+            receipt_pin=digest(self.owner_receipt_path.read_bytes())
+        else:
+            result=self.admit()
+            aid=digest(bytes.fromhex(self.plan_value["run_nonce"]))
+            self.owner_receipt={**result,"admission_id":aid,"receipt_recorded":True}
+            self.owner_receipt_path=self.receipts/("nonce-"+aid+".json")
+            receipt_pin=digest(p.receipt_bytes(self.owner_receipt))
+        self.reviewer_key=self.root/"reviewer-key";self.reviewer_public=self.root/"reviewer-public"
+        openssl("genpkey","-algorithm","ED25519","-out",self.reviewer_key)
+        openssl("pkey","-in",self.reviewer_key,"-pubout","-out",self.reviewer_public)
+        self.reviewer_pin=digest(openssl("pkey","-pubin","-in",self.reviewer_public,"-outform","DER"))
+        self.review_plan_path=self.root/"review-plan";self.review_statement_path=self.root/"review-statement"
+        self.review_sig=self.root/"review-signature"
+        self.review_plan={"schema_version":1,"scope":p.SCOPE,"purpose":r.PURPOSE,
+                          "gate":self.plan_value["gate"],"source_commit":self.plan_value["source_commit"],
+                          "owner_plan_sha256":self.plan_pin,"owner_statement_sha256":digest(self.statement.read_bytes()),
+                          "admission_id":self.owner_receipt["admission_id"],"admission_receipt_sha256":receipt_pin,
+                          "reviewer":"synthetic-reviewer","reviewer_key_sha256":self.reviewer_pin}
+        self.review_value={k:self.review_plan[k] for k in ("schema_version","scope","purpose","gate",
+                            "source_commit","admission_id","admission_receipt_sha256","reviewer")}
+        self.review_value.update(controls=[{"control":row["control"],"artifact_sha256":row["artifact_sha256"],
+                                           "result":"CONFIRMED"} for row in self.value["controls"]],
+                                 measurements=copy.deepcopy(self.value["measurements"]),
+                                 measurements_confirmed=True,decision="RECOMMEND_ACCEPTANCE")
+        self.sign_review()
+
+    def sign_review(self):
+        self.review_plan_path.write_bytes(json.dumps(self.review_plan).encode())
+        self.review_plan_pin=digest(self.review_plan_path.read_bytes())
+        self.review_value["review_plan_sha256"]=self.review_plan_pin
+        self.review_statement_path.write_bytes(json.dumps(self.review_value).encode())
+        openssl("pkeyutl","-sign","-inkey",self.reviewer_key,"-rawin",
+                "-in",self.review_statement_path,"-out",self.review_sig)
+
+    def record_review(self,**kwargs):
+        inputs=dict(plan_path=self.plan,plan_sha256=self.plan_pin,source_commit=self.plan_value["source_commit"],
+           statement_path=self.statement,signature_path=self.sig,public_key_path=self.public,key_sha256=self.pin,
+           artifact_directory=self.artifacts,registry_directory=self.receipts,review_plan_path=self.review_plan_path,
+           review_plan_sha256=self.review_plan_pin,review_statement_path=self.review_statement_path,
+           review_signature_path=self.review_sig,review_public_key_path=self.reviewer_public,
+           review_key_sha256=self.reviewer_pin)
+        return r.review(**{**inputs,**kwargs})
+
+    def test_separate_review_is_bound_to_exact_receipt_and_not_ga(self):
+        for gate in p.CONTROLS:
+            if gate!=self.plan_value["gate"]:
+                self.make(gate)
+            # Both gates use genuinely distinct synthetic nonces in this registry.
+            if gate=="multi-host-ha":
+                self.plan_value["run_nonce"]="c"*64
+                self.write_plan()
+                self.value.update(run_nonce="c"*64,plan_sha256=self.plan_pin)
+                self.sign()
+            self.make_review()
+            result=self.record_review()
+            self.assertEqual(result["status"],"SIGNED_REVIEW_RECORDED")
+            self.assertEqual(result["reviewer_decision"],"RECOMMEND_ACCEPTANCE")
+            self.assertEqual(result["confirmed_control_count"],len(p.CONTROLS[gate]))
+            self.assertTrue(result["review_signature_valid_against_configured_key"])
+            self.assertTrue(result["distinct_configured_signing_keys"])
+            for field in ("review_independence_verified","independent_observation_verified",
+                          "production_acceptance","release_acceptance"):
+                self.assertFalse(result[field])
+            self.assertEqual(result["admission_receipt_sha256"],digest(self.owner_receipt_path.read_bytes()))
+            path=self.receipts/("review-"+result["admission_id"]+".json")
+            self.assertEqual(path.stat().st_mode&0o777,0o600)
+            self.assertEqual(json.loads(path.read_bytes()),result)
+            self.assertNotIn("synthetic private test",json.dumps(result))
+            self.assertNotIn(str(self.root),json.dumps(result))
+            with self.assertRaises(VerificationError):self.record_review()
+
+    def test_review_rejects_same_identity_or_key_and_bad_signature(self):
+        self.make_review()
+        self.review_plan["reviewer"]=self.plan_value["owner"].upper()
+        self.review_value["reviewer"]=self.review_plan["reviewer"]
+        self.sign_review()
+        with self.assertRaises(VerificationError):self.record_review()
+        self.review_plan["reviewer"]="synthetic-reviewer";self.review_value["reviewer"]="synthetic-reviewer"
+        self.review_plan["reviewer_key_sha256"]=self.pin
+        self.reviewer_key=self.key;self.reviewer_public=self.public;self.reviewer_pin=self.pin
+        self.sign_review()
+        with self.assertRaises(VerificationError):self.record_review()
+        # Create a fresh distinct synthetic reviewer with a correctly pinned plan, then mutate bytes.
+        self.make_review(record_owner=False)
+        self.review_statement_path.write_bytes(self.review_statement_path.read_bytes()+b" ")
+        with self.assertRaises(VerificationError):self.record_review()
+        self.assertEqual(len(list(self.receipts.iterdir())),1)
+
+    def test_review_missing_or_mutated_owner_receipt_and_artifact(self):
+        self.make_review(record_owner=False)
+        with self.assertRaises(VerificationError):self.record_review()
+        self.make_review()
+        raw=self.owner_receipt_path.read_bytes()
+        self.owner_receipt_path.write_bytes(raw+b" ")
+        with self.assertRaises(VerificationError):self.record_review()
+        self.owner_receipt_path.write_bytes(raw)
+        self.owner_receipt_path.chmod(0o644)
+        with self.assertRaises(VerificationError):self.record_review()
+        self.owner_receipt_path.chmod(0o600)
+        artifact=self.value["controls"][0]
+        path=self.artifacts/("sha256-"+artifact["artifact_sha256"])
+        path.write_bytes(b"x"*artifact["size_bytes"])
+        with self.assertRaises(VerificationError):self.record_review()
+        self.assertEqual(len(list(self.receipts.iterdir())),1)
+
+    def test_review_exact_scope_controls_measurements_and_decision(self):
+        self.make_review()
+        base_plan=copy.deepcopy(self.review_plan)
+        base=copy.deepcopy(self.review_value)
+        for mutation in ("scope","receipt","source","missing","duplicate","hash","measurement","boolean",
+                         "decision","review_pin","key_pin"):
+            self.review_plan=copy.deepcopy(base_plan);self.review_value=copy.deepcopy(base)
+            kwargs={}
+            if mutation=="scope":
+                self.review_plan["scope"]=self.review_value["scope"]="production"
+            elif mutation=="receipt":
+                self.review_plan["admission_receipt_sha256"]=self.review_value["admission_receipt_sha256"]="0"*64
+            elif mutation=="source":
+                self.review_plan["source_commit"]=self.review_value["source_commit"]="0"*40
+            elif mutation=="missing":self.review_value["controls"].pop()
+            elif mutation=="duplicate":self.review_value["controls"][1]=self.review_value["controls"][0]
+            elif mutation=="hash":self.review_value["controls"][0]["artifact_sha256"]="0"*64
+            elif mutation=="measurement":self.review_value["measurements"]["rto_seconds"]=0
+            elif mutation=="boolean":self.review_value["measurements"]["rpo_seconds"]=False
+            elif mutation=="decision":self.review_value["controls"][0]["result"]="REJECTED"
+            elif mutation=="review_pin":kwargs["review_plan_sha256"]="0"*64
+            elif mutation=="key_pin":kwargs["review_key_sha256"]="0"*64
+            self.sign_review()
+            with self.subTest(mutation=mutation),self.assertRaises(VerificationError):self.record_review(**kwargs)
+        self.assertEqual(len(list(self.receipts.iterdir())),1)
+
+    def test_valid_signed_rejection_is_recorded_and_cannot_be_replaced(self):
+        self.make_review()
+        self.review_value["controls"][0]["result"]="REJECTED"
+        self.review_value["measurements_confirmed"]=False
+        self.review_value["decision"]="REJECTED"
+        self.sign_review()
+        result=self.record_review()
+        self.assertEqual(result["reviewer_decision"],"REJECTED")
+        self.assertFalse(result["production_acceptance"])
+        path=self.receipts/("review-"+result["admission_id"]+".json")
+        raw=path.read_bytes()
+        self.review_value["controls"][0]["result"]="CONFIRMED"
+        self.review_value["measurements_confirmed"]=True
+        self.review_value["decision"]="RECOMMEND_ACCEPTANCE"
+        self.sign_review()
+        with self.assertRaises(VerificationError):self.record_review()
+        self.assertEqual(path.read_bytes(),raw)
+
+    def test_concurrent_reviews_and_symlink_or_hardlink_receipt(self):
+        self.make_review()
+        original=self.owner_receipt_path
+        moved=self.root/"owner-moved"
+        original.rename(moved);original.symlink_to(moved)
+        with self.assertRaises(VerificationError):self.record_review()
+        original.unlink();moved.rename(original)
+        other=self.root/"hardlink";other.hardlink_to(original)
+        with self.assertRaises(VerificationError):self.record_review()
+        other.unlink()
+        def run():
+            try:return self.record_review()
+            except VerificationError:return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda _:run(),range(2)))
+        self.assertEqual(sum(x is not None for x in results),1)
+        self.assertEqual(len(list(self.receipts.iterdir())),2)

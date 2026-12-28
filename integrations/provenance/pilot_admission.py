@@ -146,53 +146,74 @@ def verify_artifact(directory,sha256,size):
                 "Pilot artifact integrity mismatch")
 
 
-def record_receipt(directory,nonce,result):
-    """Atomically consume a nonce in one trusted, private local registry.
-
-    A receipt is not independent evidence or a release decision. The owner
-    must protect the registry from deletion, rollback and unauthorized writes.
-    """
+def open_registry(directory):
     root=private_directory(directory)
     before=root.stat()
     fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-    temp=".admission-"+secrets.token_hex(16)
-    admission_id=sha(bytes.fromhex(digest(nonce)))
-    name="nonce-"+admission_id+".json"
-    receipt={**result,"receipt_recorded":True,"admission_id":admission_id}
-    created=False
     try:
         meta=os.fstat(fd)
         require((meta.st_dev,meta.st_ino)==(before.st_dev,before.st_ino)
                 and stat.S_ISDIR(meta.st_mode) and meta.st_uid==os.geteuid()
                 and not meta.st_mode&0o077,"Unsafe admission registry")
-        payload=(json.dumps(receipt,sort_keys=True,allow_nan=False)+"\n").encode()
-        require(len(payload)<=4096,"Admission receipt size limit")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def receipt_bytes(receipt):
+    payload=(json.dumps(receipt,sort_keys=True,allow_nan=False)+"\n").encode()
+    require(len(payload)<=4096,"Admission receipt size limit")
+    return payload
+
+
+def publish_registry_receipt(fd,name,receipt,duplicate_message):
+    """Publish complete redacted JSON bytes atomically, never replace an entry."""
+    require(type(name) is str and re.fullmatch(r"(?:nonce|review)-[0-9a-f]{64}\.json",name),
+            "Invalid registry receipt name")
+    temp=".admission-"+secrets.token_hex(16)
+    created=False
+    try:
+        payload=receipt_bytes(receipt)
         out=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
         created=True
         with os.fdopen(out,"wb") as stream:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        # Publish only complete, synced bytes; the kernel rejects replacement
-        # even for two concurrent admissions or an existing symlink/dir.
         try:
             os.link(temp,name,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
         except FileExistsError:
-            require(False,"Pilot run nonce already consumed in this registry")
+            require(False,duplicate_message)
         os.unlink(temp,dir_fd=fd)
         created=False
         os.fsync(fd)
         return receipt
     finally:
-        try:
-            if created:
-                os.unlink(temp,dir_fd=fd)
-        finally:
-            os.close(fd)
+        if created:
+            os.unlink(temp,dir_fd=fd)
 
 
-def admit(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
-          public_key_path,key_sha256,artifact_directory,receipt_directory=None):
+def record_receipt(directory,nonce,result):
+    """Atomically consume a nonce in one trusted, private local registry.
+
+    A receipt is not independent evidence or a release decision. The owner
+    must protect the registry from deletion, rollback and unauthorized writes.
+    """
+    fd=open_registry(directory)
+    try:
+        admission_id=sha(bytes.fromhex(digest(nonce)))
+        receipt={**result,"receipt_recorded":True,"admission_id":admission_id}
+        return publish_registry_receipt(fd,"nonce-"+admission_id+".json",receipt,
+                                        "Pilot run nonce already consumed in this registry")
+    finally:
+        os.close(fd)
+
+
+def verify_packet(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
+                  public_key_path,key_sha256,artifact_directory):
+    """Verify one exact owner packet; return verified plan, claims and summary."""
+
     plan_raw=bounded_read(plan_path,4096)
     plan=validate_plan(plan_raw,plan_sha256,source_commit,key_sha256)
     raw=bounded_read(statement_path,32768)
@@ -210,10 +231,18 @@ def admit(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
             "verified_artifact_count":len(artifacts),"claimed_measurements":claims["measurements"],
             "signature_valid_against_configured_key":True,"independent_observation_verified":False,
             "production_acceptance":False,"review_required":True,"receipt_recorded":False}
+    return plan,claims,result
+
+
+def admit(*,plan_path,plan_sha256,source_commit,statement_path,signature_path,
+          public_key_path,key_sha256,artifact_directory,receipt_directory=None):
+    plan,_,result=verify_packet(plan_path=plan_path,plan_sha256=plan_sha256,
+        source_commit=source_commit,statement_path=statement_path,signature_path=signature_path,
+        public_key_path=public_key_path,key_sha256=key_sha256,artifact_directory=artifact_directory)
     if receipt_directory is None:
         return result  # library-only dry verification; no replay protection
     registry=private_directory(receipt_directory)
-    require(registry!=root,"Admission registry must be separate from raw evidence")
+    require(registry!=private_directory(artifact_directory),"Admission registry must be separate from raw evidence")
     return record_receipt(registry,plan["run_nonce"],result)
 
 

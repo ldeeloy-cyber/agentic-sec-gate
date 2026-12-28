@@ -166,3 +166,76 @@ returned. Investigate through the approved registry owner and preserve the
 receipt; do not delete it to retry. For distributed pilots, retain receipts in
 independently governed immutable storage and coordinate admission with the
 authorized verifier; those operational controls are not qualified by this CLI.
+
+
+## Separate signed review of an admitted packet
+
+The owner receipt is only intake. An authorized reviewer, separately appointed
+through the approved review channel, can sign a review of the **exact** admitted
+packet. The reviewer must actually examine the underlying redacted artifacts and
+measurements against the approved controls. Never infer that the reviewer is
+independent simply because two keys exist; the sponsor must verify authority,
+separation of duties, custody of keys, chronology, external observations and
+scope. This flow does not replace GitHub approval or mark a roadmap gate passed.
+
+The sponsor independently provides an exact review-plan SHA-256 and distinct
+authorized reviewer Ed25519 SPKI DER SHA-256. Do not trust the pin from the
+packet. The original owner plan and all its trust pins, statement, signature,
+public key, artifacts and original registry are still required. The review
+plan is exact JSON bytes with the following keys, no extras:
+
+| Key | Contract |
+| --- | --- |
+| `schema_version` | Integer 1 |
+| `scope` | `isolated-nonproduction-pilot` |
+| `purpose` | `separate-review-of-admitted-pilot` |
+| `gate`, `source_commit` | Same verified owner gate and exact commit |
+| `owner_plan_sha256`, `owner_statement_sha256` | Exact verified owner plan and statement SHA-256 |
+| `admission_id`, `admission_receipt_sha256` | Exact retained owner receipt ID and byte digest |
+| `reviewer` | Authorized opaque identity, distinct from owner (case-insensitive comparison) |
+| `reviewer_key_sha256` | Independently pinned reviewer key, distinct from owner key |
+
+The reviewer signs the exact statement bytes inside their own approved signing
+boundary. Required keys: `schema_version`, `scope`, `purpose`, `gate`,
+`source_commit`, `admission_id`, `admission_receipt_sha256`, `reviewer`
+(all identical to review-plan values), `review_plan_sha256` (approved digest),
+`controls`, `measurements`, `measurements_confirmed`, `decision`.
+Each control is an exact object with `control`, `artifact_sha256` (same exact
+digest as the owner statement), and `result` (`CONFIRMED` or `REJECTED`).
+All ten controls must appear once. `measurements` is the exact typed object
+from the owner's signed claims, not a substituted target or a modified
+reported result. `measurements_confirmed` is a Boolean indicating whether
+the reviewer confirms those claims. `decision` must be
+`RECOMMEND_ACCEPTANCE` only when all controls and the measurements are
+confirmed; otherwise it must be `REJECTED`. A rejection is retained and
+cannot be re-labeled by this CLI. A new actual drill requires a new approved
+owner plan, fresh nonce, new evidence and new review.
+
+After receiving the separate signed review and independent trust pins, run:
+
+```sh
+python -m integrations.provenance.pilot_review \
+  --owner-plan /private/approved-plan.json --owner-plan-sha256 "$APPROVED_PLAN_SHA256" \
+  --source-commit "$AUTHORIZED_COMMIT" --owner-statement /private/pilot-statement.json \
+  --owner-signature /private/pilot.sig --owner-public-key /trusted/owner-public.pem \
+  --owner-key-sha256 "$APPROVED_OWNER_SPKI_SHA256" --artifacts /private/pilot-evidence \
+  --registry /private/admission-registry \
+  --review-plan /private/approved-review-plan.json --review-plan-sha256 "$APPROVED_REVIEW_PLAN_SHA256" \
+  --review-statement /private/review-statement.json --review-signature /private/review.sig \
+  --review-public-key /trusted/reviewer-public.pem --review-key-sha256 "$APPROVED_REVIEWER_SPKI_SHA256"
+```
+
+The verifier revalidates the original owner's signature, scope, measurements
+and all artifact hashes, reconstructs the exact retained receipt, rejects a
+missing, changed, linked, over-permissive or differently bound receipt, and
+verifies the reviewer's distinct configured key and detached signature. It
+atomically records a redacted `review-<admission_id>.json` next to the owner
+receipt without replacing any existing review. Concurrent duplicates fail.
+Both signed positive recommendations and signed rejections are recorded as
+`SIGNED_REVIEW_RECORDED`; this status means a review record exists, not that
+the pilot was accepted. In either case it explicitly sets
+`review_independence_verified=false`,
+`independent_observation_verified=false`, `production_acceptance=false` and
+`release_acceptance=false`. Registry rollback/deletion, actual authority,
+independent observation, secure retention and protected-main qualification
+remain external controls. All test keys and observations are synthetic only.
