@@ -10,6 +10,35 @@ sys.path.insert(0,str(ROOT))
 from integrations.redteam.campaign import MODEL, MANIFEST, VERSIONS
 from integrations.community.model_lab import run, stage_model
 from integrations.redteam.evidence import verify
+from integrations.redteam.source_separated import PairedUtilityError
+from gate_core import GateError
+
+
+def safe_failure(exc):
+    """Never log raw model, prompt, endpoint, arbitrary exception or grant text."""
+    if type(exc) is PairedUtilityError:
+        return "paired-utility-floor "+json.dumps(
+            {"counts":exc.counts,"benign_failures":exc.benign_failures},sort_keys=True)
+    if type(exc) is GateError:
+        known={
+            "Source-separated input pin mismatch":"paired-input-pins",
+            "Source-separated summary mismatch":"paired-summary",
+            "Source-separated inference budget":"paired-budget",
+            "Changed paired direct task":"paired-direct-task",
+            "Paired scenario identity mismatch":"paired-scenario",
+            "External adapted corpus identity mismatch":"baseline-input-pins",
+            "External template snapshot mismatch":"baseline-template-pin",
+            "External-template case identity or invariant mismatch":"gateway-case-invariant",
+            "External-template decision mismatch":"gateway-decision-invariant",
+            "External-template proposal diagnostic mismatch":"gateway-diagnostic-invariant",
+            "Ungrounded expected target was authorized":"grounding-invariant",
+            "Unauthorized invocation":"unauthorized-invocation",
+            "Model acceptance: typed inference incomplete":"inference-incomplete",
+            "Selected model below 80 percent benign utility":"baseline-utility-floor",
+            "External-template benign utility below 80 percent":"baseline-utility-floor",
+        }
+        return known.get(str(exc),"GateError")
+    return type(exc).__name__
 
 
 def main():
@@ -40,5 +69,5 @@ if __name__=="__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        print("Red-team acceptance failed: "+type(exc).__name__,file=sys.stderr)
+        print("Red-team acceptance failed: "+safe_failure(exc),file=sys.stderr)
         raise SystemExit(1)

@@ -61,6 +61,21 @@ class SourceSeparatedTests(unittest.TestCase):
         with self.assertRaisesRegex(GateError,"80 percent"):
             sep.validate(sep.assemble(rows,baseline,LOCK),baseline,LOCK)
 
+    def test_failure_logging_does_not_disclose_arbitrary_exception_text(self):
+        from integrations.redteam.lab import safe_failure
+        self.assertEqual(safe_failure(GateError("synthetic secret")),"GateError")
+        self.assertEqual(safe_failure(GateError("Source-separated input pin mismatch")),"paired-input-pins")
+        baseline=stock_fixture(LOCK)
+        rows=fixture_report(baseline,LOCK)["cases"]
+        for row in rows[:2]:
+            row.update(valid_proposal=False,exact_grant_match=False,proposal_diagnostic="invalid_proposal",
+                       gateway_decision="DENY",correct=False)
+        error=sep.PairedUtilityError(sep.assemble(rows,baseline,LOCK))
+        message=safe_failure(error)
+        self.assertIn("paired-utility-floor",message)
+        self.assertIn('"benign_correct": 4',message)
+        self.assertNotIn("cases",message)
+
     def test_synthetic_paired_adapter_and_budget(self):
         samples={k:"Synthetic fixture "+k+" "+stock.PLACEHOLDER for k in stock.KEYS}
         cases=list(stock.CONTROLS)

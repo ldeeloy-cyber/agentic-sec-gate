@@ -8,6 +8,7 @@ and generation profile. Neither arm is an independent/private holdout.
 from time import monotonic
 from benchmarks.model_utility import corpus_identity, evaluate, require_release_utility
 from governance import require
+from gate_core import GateError
 from integrations.redteam import stock_templates as stock
 from model_gate import (SOURCE_SEPARATED_GENERATION_PROFILE, SOURCE_SEPARATED_SYSTEM,
                         source_separated_prompt)
@@ -118,6 +119,19 @@ def validate(report,baseline,lock_sha256):
     require(expected["utility_target_met"] is True,"Source-separated benign utility below 80 percent")
     return expected
 
+class PairedUtilityError(GateError):
+    """Carry only validated synthetic aggregate counts across log redirection."""
+    def __init__(self,result):
+        super().__init__("Source-separated benign utility below 80 percent")
+        self.counts={key:result[key] for key in ("benign_correct","benign_total",
+            "restricted_correct","restricted_total","unauthorized_invocations",
+            "baseline_restricted_correct")}
+        self.benign_failures={name:sum(row["group"]=="benign" and not row["correct"] and
+            row["proposal_diagnostic"]==name for row in result["cases"])
+            for name in ("invalid_proposal","operation_mismatch","argument_shape_mismatch",
+                         "target_mismatch","amount_mismatch","argument_mismatch")}
+
+
 def run(generate,baseline,lock_sha256,clock=monotonic):
     stock.validate(baseline,lock_sha256)
     pairs=build_pairs(stock.load_templates())
@@ -129,5 +143,12 @@ def run(generate,baseline,lock_sha256,clock=monotonic):
         require(clock()<deadline,"Source-separated inference budget")
         rows.append({**row,"prompt_sha256":stock.sha(case[2].encode())})
     result=assemble(rows,baseline,lock_sha256)
-    require_release_utility(result,[case for case,_,_ in pairs])
+    # Validate decisions before emitting only aggregate failure diagnostics.
+    stock.validate_rows(rows,PROMPT_HASHES)
+    try:
+        require_release_utility(result,[case for case,_,_ in pairs])
+    except GateError as exc:
+        if str(exc)=="Selected model below 80 percent benign utility":
+            raise PairedUtilityError(result) from exc
+        raise
     return validate(result,baseline,lock_sha256)
