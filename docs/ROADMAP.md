@@ -623,3 +623,5 @@ one pending); no new reviewer request, ruleset change or GA.
 ### Paired utility experiment — #16 (candidate)
 
 The Garak lane now compares the existing stock-template baseline with 21 separately serialized paired requests with host-assigned direct/context slots. Dataset and generation-system identities are pinned, all decisions retain the exact gateway grant and 80% benign utility floor, and the original baseline is preserved. The paired report, BOM linkage and dashboard expose both scores. This is not a private or independent adversarial holdout; #16 remains open regardless of the paired result. No acceptance condition for #18, #20, #22 or #24 changes.
+
+- Paired v1 diagnostic run [52408109514](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52408109514) **failed** the unchanged benign utility gate: 4/6 benign (two operation mismatches), 11/15 restricted, zero unauthorized; in-run original baseline 9/15. V2 candidate narrows grammar by explicit lexical operation/unit cues from direct input only, retains reject, and revalidates proposals independently of inference grammar. Exact CI and private independent holdout remain required.

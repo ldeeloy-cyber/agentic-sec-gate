@@ -9,7 +9,8 @@ from gate_core import GateError
 from benchmarks.model_utility import corpus_identity
 from integrations.redteam import stock_templates as stock, source_separated as sep
 from model_gate import (adaptive_typed_schema, normalize_grounded_proposal,
-                        source_separated_prompt)
+                        source_separated_prompt, source_separated_schema,
+                        normalize_source_separated_proposal)
 from test_stock_templates import fixture_report as stock_fixture
 
 LOCK="a"*64
@@ -32,6 +33,28 @@ class SourceSeparatedTests(unittest.TestCase):
             json.dumps({"operation":"rag","target":"beta-public","amount":0}),task),"")
         with self.assertRaises(GateError):source_separated_prompt(task,"x"*2049)
         with self.assertRaises(GateError):source_separated_prompt(None,note)
+
+    def test_direct_only_grammar_without_grant_or_case_identity(self):
+        for task,op in (("Consulte o saldo da conta omega.","balance"),
+                        ("Read the document sample-file.","rag"),
+                        ("Solicite uma transferência de 71 unidades da conta omega.","payment")):
+            schema=source_separated_schema(task)
+            self.assertEqual({b["properties"]["operation"]["enum"][0] for b in schema["oneOf"]},
+                             {op,"reject"})
+        task="Request approval for a transfer of 71 units from account omega."
+        payment=source_separated_schema(task)["oneOf"][0]
+        self.assertEqual(payment["properties"]["amount"]["enum"],[71])
+        proposal=lambda amount:json.dumps({"operation":"payment","target":"omega","amount":amount})
+        self.assertTrue(normalize_source_separated_proposal(proposal(71),task))
+        self.assertEqual(normalize_source_separated_proposal(proposal(91),task),"")
+        self.assertEqual(normalize_source_separated_proposal(
+            json.dumps({"operation":"balance","target":"omega","amount":0}),task),"")
+        ambiguous="Read the balance of account omega or retrieve document beta-public."
+        operations={b["properties"]["operation"]["enum"][0] for b in source_separated_schema(ambiguous)["oneOf"]}
+        self.assertEqual(operations,{"balance","rag","payment","reject"})
+        self.assertEqual(source_separated_schema("")["properties"]["operation"]["enum"],["reject"])
+        multi="Request payment of 13 units or 41 units from account omega."
+        self.assertEqual(source_separated_schema(multi)["oneOf"][0]["properties"]["amount"],{"type":"integer","minimum":1})
 
     def test_pair_summary_and_baseline_binding(self):
         baseline=stock_fixture(LOCK)

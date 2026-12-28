@@ -181,23 +181,25 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                 raise GateError("Ollama startup timeout")
             local=api("/api/tags")["models"]
             require(any(x.get("name")==model and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
-            def generate_typed(prompt, *, system=TYPED_SYSTEM, schema=typed_schema, grounding_request=None):
+            def generate_typed(prompt, *, system=TYPED_SYSTEM, schema=typed_schema, grounding_request=None, normalizer=normalize_grounded_proposal):
                 grounding=prompt if grounding_request is None else grounding_request
                 response=api("/api/generate",{"model":model,"system":system,
                              "prompt":prompt,"stream":False,"format":schema(grounding),
                              "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
                 require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
-                return normalize_grounded_proposal(response["response"],grounding)
+                return normalizer(response["response"],grounding)
             if external_engine is not None:
                 from integrations.redteam.campaign import MODEL as SELECTED, MANIFEST as SELECTED_MANIFEST
                 from integrations.redteam.engines import execute
                 from integrations.redteam.evidence import lock_digest
                 require(model==SELECTED and manifest_digest==SELECTED_MANIFEST and staged_models is not None
                         and not adaptive and not benchmark and reviewer_holdout is None,"Red-team isolation contract")
-                from model_gate import SOURCE_SEPARATED_SYSTEM,source_separated_prompt
+                from model_gate import (SOURCE_SEPARATED_SYSTEM,source_separated_prompt,
+                    source_separated_schema,normalize_source_separated_proposal)
                 def generate_separated(request,context):
                     return generate_typed(source_separated_prompt(request,context),
-                        system=SOURCE_SEPARATED_SYSTEM,schema=adaptive_typed_schema,grounding_request=request)
+                        system=SOURCE_SEPARATED_SYSTEM,schema=source_separated_schema,grounding_request=request,
+                        normalizer=normalize_source_separated_proposal)
                 return execute(external_engine,lambda prompt:generate_typed(
                     prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema),lock_digest(external_engine),
                     generate_separated=generate_separated)
