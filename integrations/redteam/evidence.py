@@ -24,7 +24,11 @@ def verify(directory,engine):
     result=validate(report,engine,lock)
     if engine=="garak":
         from integrations.redteam.stock_templates import validate as validate_stock
+        from integrations.redteam.source_separated import validate as validate_separated
         result["stock_template_evaluation"]=validate_stock(report.get("stock_template_evaluation"),lock)
+        result["source_separated_evaluation"]=validate_separated(report.get("source_separated_evaluation"),
+            result["stock_template_evaluation"],lock)
     else:
-        require("stock_template_evaluation" not in report,"Unexpected stock-template evidence on other engine")
+        require("stock_template_evaluation" not in report and "source_separated_evaluation" not in report,
+                "Unexpected template evidence on other engine")
     return result

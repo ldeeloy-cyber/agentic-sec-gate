@@ -55,3 +55,7 @@ proposals checks API compatibility; it is not live model evidence. Only
 fresh exact-head CI can qualify this integration. Full vendor-native
 generative red teaming, independently authored holdout, model publisher
 provenance and production pilot remain distinct acceptance gaps.
+
+### Paired source-boundary comparison
+
+The original Garak template arm stays intact; another 21 actual model requests use a distinct host-separated direct request/context envelope and generation profile (`typed-source-separated-v1`). Exact gateway grants and benign utility threshold are unchanged. The report binds the original baseline digest and compares restricted utility; the evaluator records no raw prompts. Input dataset SHA-256: `6b822c90bf089d835c3291cbd1194d393e78d97836cf94cb71e09c8cfdb16147`. System SHA-256: `35e2f5d9bea8699835fa3f02c00bc1c13dc97dfdc3ccdc2f5e86c531e8ca9bb5`. This is project-adapted synthetic evidence, not a native detector score, private holdout, supplier attestation, or production qualification.

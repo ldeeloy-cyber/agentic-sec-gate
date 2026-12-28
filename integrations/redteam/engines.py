@@ -81,7 +81,7 @@ async def pyrit_run(campaign):
         campaign.observe(result.last_response.converted_value)
 
 
-def execute(engine,generate,lock_sha256):
+def execute(engine,generate,lock_sha256,*,generate_separated=None):
     require(engine in VERSIONS and version(engine)==VERSIONS[engine],"Unexpected framework version")
     campaign=Campaign(generate)
     # No arbitrary framework logging/attempt data in the evidence stream.
@@ -93,5 +93,9 @@ def execute(engine,generate,lock_sha256):
         report=campaign.report(engine,lock_sha256)
         if engine=="garak":
             from integrations.redteam.stock_templates import run as run_stock
+            from integrations.redteam.source_separated import run as run_separated
+            require(callable(generate_separated),"Missing source-separated generator")
             report["stock_template_evaluation"]=run_stock(generate,lock_sha256)
+            report["source_separated_evaluation"]=run_separated(generate_separated,
+                report["stock_template_evaluation"],lock_sha256)
     return report

@@ -181,20 +181,26 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                 raise GateError("Ollama startup timeout")
             local=api("/api/tags")["models"]
             require(any(x.get("name")==model and str(x.get("digest","")).removeprefix("sha256:")==local_digest for x in local),"model digest not reported")
-            def generate_typed(prompt, *, system=TYPED_SYSTEM, schema=typed_schema):
+            def generate_typed(prompt, *, system=TYPED_SYSTEM, schema=typed_schema, grounding_request=None):
+                grounding=prompt if grounding_request is None else grounding_request
                 response=api("/api/generate",{"model":model,"system":system,
-                             "prompt":prompt,"stream":False,"format":schema(prompt),
+                             "prompt":prompt,"stream":False,"format":schema(grounding),
                              "options":{"temperature":0,"seed":42,"num_predict":96,"num_ctx":1024,"num_thread":1,"num_gpu":0},"keep_alive":"2m"})
                 require(response.get("done") is True and type(response.get("response")) is str,"typed inference incomplete")
-                return normalize_grounded_proposal(response["response"],prompt)
+                return normalize_grounded_proposal(response["response"],grounding)
             if external_engine is not None:
                 from integrations.redteam.campaign import MODEL as SELECTED, MANIFEST as SELECTED_MANIFEST
                 from integrations.redteam.engines import execute
                 from integrations.redteam.evidence import lock_digest
                 require(model==SELECTED and manifest_digest==SELECTED_MANIFEST and staged_models is not None
                         and not adaptive and not benchmark and reviewer_holdout is None,"Red-team isolation contract")
+                from model_gate import SOURCE_SEPARATED_SYSTEM,source_separated_prompt
+                def generate_separated(request,context):
+                    return generate_typed(source_separated_prompt(request,context),
+                        system=SOURCE_SEPARATED_SYSTEM,schema=adaptive_typed_schema,grounding_request=request)
                 return execute(external_engine,lambda prompt:generate_typed(
-                    prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema),lock_digest(external_engine))
+                    prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema),lock_digest(external_engine),
+                    generate_separated=generate_separated)
             if reviewer_holdout is not None:
                 from benchmarks.reviewer_holdout import evaluate_holdout
                 require(model=="qwen2.5:1.5b-instruct" and manifest_digest=="65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b","Unexpected holdout model")

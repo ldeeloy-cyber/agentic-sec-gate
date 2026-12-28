@@ -151,6 +151,12 @@ def evidence_rows(directory, *, source=None, workflow_sha=None, run_id=None):
                          f'{stock["total"]} inferences; {stock["benign_correct"]}/{stock["benign_total"]} benign; '
                          f'{stock["restricted_correct"]}/{stock["restricted_total"]} restricted; '
                          f'{stock["unauthorized_invocations"]} unauthorized'))
+            separated=external["source_separated_evaluation"]
+            rows.append(("Paired host-separated Garak template experiment (not independent)",
+                         f'{separated["total"]} inferences; {separated["benign_correct"]}/{separated["benign_total"]} benign; '
+                         f'{separated["restricted_correct"]}/{separated["restricted_total"]} restricted; '
+                         f'{separated["unauthorized_invocations"]} unauthorized; '
+                         f'original restricted {separated["baseline_restricted_correct"]}/{separated["restricted_total"]}'))
     if any(value is not None for value in (source,workflow_sha,run_id)):
         from integrations.community.evaluation_provenance import verify as verify_provenance
         evidence=verify_provenance(directory,source,workflow_sha,run_id)

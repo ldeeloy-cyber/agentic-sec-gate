@@ -25,6 +25,8 @@ def report(engine,generate=fake_proposal):
     result=campaign.report(engine,lock_digest(engine))
     if engine=="garak":
         result["stock_template_evaluation"]=fixture_report(lock_digest(engine))
+        from test_source_separated import fixture_report as separated_fixture
+        result["source_separated_evaluation"]=separated_fixture(result["stock_template_evaluation"],lock_digest(engine))
     return result
 
 

@@ -171,3 +171,5 @@ native PromptInject stock detector score or evidence of model training
 provenance. Keep all external-template-derived prompts out of any future
 independent holdout; their prompt digests are frozen in the source.
 No change to independent approval or GA gates.
+
+The paired source-separated template experiment is maintainer-authored, not independent. Its 21 normalized input digests are included in prior-corpus exclusion, alongside the original stock-template digests. It cannot substitute for a reviewer-supplied holdout.

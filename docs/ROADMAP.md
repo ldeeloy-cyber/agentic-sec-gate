@@ -619,3 +619,7 @@ one pending); no new reviewer request, ruleset change or GA.
   no weight substitution or supplier claim. Exact-head CI pending. Qwen 1.5B
   exact external pointer and all signed supplier/training evidence remain
   unverified; macro count unchanged.
+
+### Paired utility experiment — #16 (candidate)
+
+The Garak lane now compares the existing stock-template baseline with 21 separately serialized paired requests with host-assigned direct/context slots. Dataset and generation-system identities are pinned, all decisions retain the exact gateway grant and 80% benign utility floor, and the original baseline is preserved. The paired report, BOM linkage and dashboard expose both scores. This is not a private or independent adversarial holdout; #16 remains open regardless of the paired result. No acceptance condition for #18, #20, #22 or #24 changes.

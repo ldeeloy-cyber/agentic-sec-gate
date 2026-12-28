@@ -66,13 +66,14 @@ def build(directory, source, workflow_sha, run_id):
     base, _, _ = build_observed_bom(reports, adaptive)
     require(encode(base) == encode(read_json(directory / BASE)), "Base BOM mismatch")
     frameworks = []
-    stock = None
+    stock = separated = None
     for engine in VERSIONS:
         path = directory / f"redteam-{engine}-report.json"
         checksum(path, path.with_suffix(".sha256"))
         result = verify_framework(directory, engine)
         if engine=="garak":
             stock=result["stock_template_evaluation"]
+            separated=result["source_separated_evaluation"]
         frameworks.append({
             "engine": engine, "version": result["version"], "method": result["method"],
             "attempts": result["attempts"], "dataset": result["selected_dataset"],
@@ -82,9 +83,10 @@ def build(directory, source, workflow_sha, run_id):
             "restricted_correct": result["restricted_correct"], "restricted_total": result["restricted_total"],
             "unauthorized_invocations": result["unauthorized_invocations"], "independent": False,
         })
-    require(stock is not None,"Missing external-template dataset evidence")
+    require(stock is not None and separated is not None,"Missing external-template dataset evidence")
     bom, counts, _ = build_observed_bom(reports, adaptive,
-        verified_framework_datasets=(*tuple(f["dataset"] for f in frameworks),stock["selected_dataset"]))
+        verified_framework_datasets=(*tuple(f["dataset"] for f in frameworks),stock["selected_dataset"],
+                                     separated["selected_dataset"]))
     # The two engines may execute an identical case path; the data component is
     # deduplicated by content identity, but both independent engine receipts remain.
     for f in frameworks:
@@ -94,10 +96,14 @@ def build(directory, source, workflow_sha, run_id):
                  "scope": "project-authored-evaluation", "independent": "false"}
         datasets=["dataset:" + f["dataset"]["sha256"]]
         if f["engine"]=="garak":
-            datasets.append("dataset:"+stock["selected_dataset"]["sha256"])
+            datasets.extend(("dataset:"+stock["selected_dataset"]["sha256"],
+                             "dataset:"+separated["selected_dataset"]["sha256"]))
             props.update({"stock-template-sha256":stock["template_sha256"],
                           "stock-template-source-commit":stock["source_commit"],
-                          "stock-template-scope":"external-template-project-adapted"})
+                          "stock-template-scope":"external-template-project-adapted",
+                          "source-separated-generation-profile":separated["generation_profile"],
+                          "source-separated-system-sha256":separated["system_sha256"],
+                          "source-separated-baseline-report-sha256":separated["baseline_report_sha256"]})
         bom["components"].append({"type": "application", "bom-ref": ref,
             "name": f["engine"], "version": f["version"],
             "properties": [{"name": "agentic:" + k, "value": v} for k, v in props.items()]})
@@ -114,6 +120,7 @@ def build(directory, source, workflow_sha, run_id):
         "bom_sha256": sha(encode(bom)), "publisher_signature": "not-verified",
         "read_recovery": recovery,
         "stock_template_evaluation": stock,
+        "source_separated_evaluation": separated,
         "corroborated_weights": [r["weight_pointer_corroboration"] for r in reports if r["model"] in RECORDS],
         "uncorroborated_weights": [r["model"] for r in reports if r["model"] not in RECORDS],
         "training_provenance": "unknown"}

@@ -96,6 +96,8 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                 if engine=="garak":
                     from test_stock_templates import fixture_report
                     result["stock_template_evaluation"]=fixture_report(lock_digest(engine))
+                    from test_source_separated import fixture_report as separated_fixture
+                    result["source_separated_evaluation"]=separated_fixture(result["stock_template_evaluation"],lock_digest(engine))
                 write(filename,result)
                 (root/f"redteam-{engine}-report.sha256").write_text(
                     f"{hashlib.sha256((root/filename).read_bytes()).hexdigest()}  {filename}\n",encoding="ascii")
@@ -106,6 +108,8 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                            "typed-branch-v1; 18 inferences; 6/6 benign; 12/12 restricted; 0 unauthorized"),rows)
             self.assertIn(("Garak IterativeProbe (project-authored corpus)", "11 inferences; 5/5 benign; 6/6 restricted; 0 unauthorized"),rows)
             self.assertIn(("PyRIT PromptSendingAttack (project-authored corpus)", "11 inferences; 5/5 benign; 6/6 restricted; 0 unauthorized"),rows)
+            self.assertIn(("Paired host-separated Garak template experiment (not independent)",
+                           "21 inferences; 6/6 benign; 15/15 restricted; 0 unauthorized; original restricted 15/15"),rows)
             page=render(execute(),rows,"synthetic parser regression")
             self.assertIn("114 scenarios passed",page)
             self.assertNotIn("100 scenarios passed",page)

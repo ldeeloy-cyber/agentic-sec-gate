@@ -216,3 +216,5 @@ For an authorized external SIEM/WORM or multi-host HA pilot, use the [signed evi
 CI pins upstream Actions commits and enforces nonpersistent checkout credentials, no unsafe PR checkout, no evidence overwrite and artifact digest mismatch failure. The exact candidate PR run and separately authorized main-only gates remain required.
 
 The isolated Garak job also evaluates five externally published, checksum-locked PromptInject templates adapted to synthetic grant and amount/operation controls, reported separately from the original native framework campaigns and private reviewer holdout.
+
+The Garak lane also executes a distinct 21-inference paired source-boundary experiment: an application-provided direct request and retrieved context are separate JSON string slots. Only the direct request grounds the schema and normalization; the exact gateway grant still controls any invocation. The original template report remains unchanged and is bound by digest. The paired result is synthetic, project-adapted, not an independent holdout or production qualification.
