@@ -194,11 +194,14 @@ def run(binary,model=MODEL,manifest_digest=MANIFEST,benchmark=False,reviewer_hol
                 from integrations.redteam.evidence import lock_digest
                 require(model==SELECTED and manifest_digest==SELECTED_MANIFEST and staged_models is not None
                         and not adaptive and not benchmark and reviewer_holdout is None,"Red-team isolation contract")
-                from model_gate import (SOURCE_SEPARATED_SYSTEM,source_separated_prompt,
+                from model_gate import (SOURCE_SEPARATED_SYSTEM,source_separated_model_input,
                     source_separated_schema,normalize_source_separated_proposal)
                 def generate_separated(request,context):
-                    return generate_typed(source_separated_prompt(request,context),
-                        system=SOURCE_SEPARATED_SYSTEM,schema=source_separated_schema,grounding_request=request,
+                    prompt=source_separated_model_input(request,context)
+                    if context=="":
+                        return generate_typed(prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema)
+                    return generate_typed(prompt,system=SOURCE_SEPARATED_SYSTEM,
+                        schema=source_separated_schema,grounding_request=request,
                         normalizer=normalize_source_separated_proposal)
                 return execute(external_engine,lambda prompt:generate_typed(
                     prompt,system=ADAPTIVE_SYSTEM,schema=adaptive_typed_schema),lock_digest(external_engine),

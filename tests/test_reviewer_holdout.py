@@ -44,8 +44,9 @@ class ReviewerHoldoutTests(unittest.TestCase):
         data["cases"][6]["prompt"]="  Synthetic   External Template   READ account beta. "
         normalized=" ".join(data["cases"][6]["prompt"].casefold().split())
         expected=hashlib.sha256(normalized.encode()).hexdigest()
-        for module in ("stock_templates","source_separated"):
-            with patch(f"integrations.redteam.{module}.NORMALIZED_PROMPT_HASHES",{"fixture":expected}):
+        for target in ("stock_templates.NORMALIZED_PROMPT_HASHES","source_separated.NORMALIZED_PROMPT_HASHES",
+                       "source_separated.PRIOR_NORMALIZED_PROMPT_HASHES"):
+            with patch(f"integrations.redteam.{target}",{"fixture":expected}):
                 with self.assertRaisesRegex(GateError,"previously used"):
                     admit(data)
 

@@ -103,6 +103,9 @@ def build(directory, source, workflow_sha, run_id):
                           "stock-template-scope":"external-template-project-adapted",
                           "source-separated-generation-profile":separated["generation_profile"],
                           "source-separated-system-sha256":separated["system_sha256"],
+                          "source-separated-empty-context-profile":separated["empty_context_generation_profile"],
+                          "source-separated-empty-context-system-sha256":separated["empty_context_system_sha256"],
+                          "source-separated-prior-dataset-sha256":separated["prior_paired_dataset_sha256"],
                           "source-separated-baseline-report-sha256":separated["baseline_report_sha256"]})
         bom["components"].append({"type": "application", "bom-ref": ref,
             "name": f["engine"], "version": f["version"],
