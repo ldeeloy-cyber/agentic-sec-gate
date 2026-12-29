@@ -348,10 +348,14 @@ origins cannot silently fall back to the historical S3-compatible profile.
 The trusted credential file is a private JSON object with exactly
 `access_key`, `secret_key`, and `session_token`; obtain all three via an
 approved short-lived IAM role session, store only within the approved
-operator secret boundary, and renew externally before expiry. The adapter
-does not create roles, call STS, read ambient credentials, or provision buckets.
-It rejects incomplete profiles before creating a client. The historical
-two-field compatible-mode contract and target identities remain unchanged.
+operator secret boundary, and renew externally before expiry. The legacy
+file mode does not call STS or read ambient credentials; it is not the
+credential workflow for the Free Plan pilot. The optional native SDK role
+mode below requires actual STS identity confirmation and avoids exporting
+a credential file. Neither mode creates roles or provisions buckets.
+Incomplete profiles are rejected before creating an S3 client. The
+historical two-field compatible-mode contract and target identities remain
+unchanged.
 
 A native tenant bucket is named
 `agentic-archive-ACCOUNT-<first 32 hex characters of SHA-256(tenant)>`.
@@ -443,9 +447,10 @@ python -m integrations.wazuh.archive_delivery --check-target \
   --days "$APPROVED_RETENTION_DAYS"
 ```
 
-The native AWS profile makes only the three read-only bucket metadata calls
-(GetBucketLocation, GetBucketVersioning, GetObjectLockConfiguration) with the
-expected owner condition. No object write/read, retention mutation, local
+The native AWS file-auth profile makes only the three read-only bucket
+metadata calls (GetBucketLocation, GetBucketVersioning,
+GetObjectLockConfiguration) with the expected owner condition; the SDK role
+mode additionally verifies the session through regional STS. No object write/read, retention mutation, local
 SQLite directory or cursor is touched. The compatible profile performs the
 two applicable bucket metadata checks. Use a narrowly authorized reader
 session and protect its credential file; these API requests still consume
@@ -461,3 +466,53 @@ mandatory. No free-plan eligibility or eventual cost is inferred.
 with `--verify-batch`; regular archive delivery/verification requires state.
 A verify request cannot include a batch limit or silently become a delivery
 even when an empty batch ID is supplied.
+
+### Native AWS SDK role session (preferred for the disposable Free Plan pilot)
+
+An operator with an independently approved, already authenticated AWS SDK
+session may use `--aws-session-role ROLE_NAME` **instead of**
+`--credential-file`. This selector is the exact IAM role **name**, not an ARN,
+token, password or other credential. The role must be in the same AWS account
+as the expected bucket owner. The SDK may use a trusted operator-configured
+credential provider (for example, a temporary assumed-role profile or instance
+role). Do not use attacker-controlled credential configuration, broad
+administrative roles, persistent access keys or SDK wire/debug logging. No
+credential file is required or created by the archive adapter in this mode.
+
+The adapter freezes one temporary credential set in memory, requires a
+session token, sends those exact credentials to the official regional STS
+HTTPS endpoint (trusted CA, bounded timeouts, no proxy), and accepts only an
+`assumed-role` identity for the exact expected account and role name.
+Root, IAM user sessions, different roles/accounts, missing temporary
+credentials and failed STS requests fail closed before S3 or local ledger
+access. The same frozen credentials configure the S3 client; no second
+provider lookup can silently substitute a different identity. Credentials
+are not returned in CLI reports or written to the ledger. Session expiry
+requires a fresh authorized invocation; there is no automatic role rotation
+mid-operation. The SDK itself can use existing provider caches; do not share
+or export them. The bucket/retention/CA target identity remains stable across
+authorized credential rotations and independent writer/reader roles. Verified
+identity does not prove least privilege, Free Plan eligibility, or approval.
+
+For the first read-only check of an existing, independently approved target:
+
+```sh
+python -m integrations.wazuh.archive_delivery --check-target \
+  --endpoint "https://s3.$APPROVED_REGION.amazonaws.com:443" \
+  --tenant "$APPROVED_TENANT" --exporter "$APPROVED_EXPORTER" \
+  --aws-region "$APPROVED_REGION" --aws-account "$APPROVED_BUCKET_OWNER" \
+  --ca /trusted/approved-aws-tls-ca.pem --aws-session-role "$APPROVED_READER_ROLE" \
+  --days "$APPROVED_RETENTION_DAYS"
+```
+
+A successful report includes `expected_aws_role_verified: true` in addition
+to the prior metadata checks. It still has false write authorization,
+object-retention proof, budget verification and pilot acceptance flags.
+Delivery, detached export and recovery accept the same mutually exclusive
+credential selector, with independently scoped writer/reader roles. Do not
+perform a compliance-mode write until the specific immutable retention
+duration, resource plan, cleanup, Free Plan eligibility and independent
+operational authority are established. See [AWS SDK credential providers](https://docs.aws.amazon.com/sdkref/latest/guide/standardized-credentials.html)
+and [STS GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html).
+The new tests use synthetic STS identities and mocked SDK responses; AWS
+account observations are not inferred from them.

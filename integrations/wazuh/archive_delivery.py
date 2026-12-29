@@ -23,6 +23,8 @@ from integrations.wazuh.remote_ingest import (
 
 AWS_ACCOUNT = re.compile(r"[0-9]{12}")
 AWS_REGION = re.compile(r"[a-z]{2}-[a-z]+-[1-9][0-9]?")
+AWS_ROLE = re.compile(r"[A-Za-z0-9_+=,.@-]{1,64}")
+AWS_ASSUMED_ROLE = re.compile(r"arn:aws:sts::([0-9]{12}):assumed-role/([A-Za-z0-9_+=,.@-]{1,64})/([A-Za-z0-9_+=,.@-]{2,64})")
 MAX_BATCH = 100
 MAX_OBJECT = MAX_BODY + 4096
 FIELDS = ("batch_id", "first_seq", "last_seq", "event_count", "sha256")
@@ -51,6 +53,56 @@ def version_id(value):
     return value
 
 
+def validated_credentials(auth, native):
+    required = {"access_key","secret_key","session_token"} if native else {"access_key","secret_key"}
+    require(type(auth) is dict and set(auth) == required
+            and all(type(v) is str and 3 <= len(v) <= (16384 if k == "session_token" else 256)
+                    and all(33 <= ord(c) <= 126 for c in v) for k,v in auth.items()),
+            "Invalid archive credential")
+    return auth
+
+
+def resolve_role_session(session, ca, region, account, expected_role, config):
+    """Freeze one SDK credential set and verify that exact set via regional STS.
+
+    The caller must configure a trusted SDK credential provider. No access
+    credentials are written to disk or returned in a report by this adapter.
+    """
+    require(type(expected_role) is str and AWS_ROLE.fullmatch(expected_role)
+            and type(account) is str and AWS_ACCOUNT.fullmatch(account)
+            and type(region) is str and AWS_REGION.fullmatch(region),
+            "Expected native AWS role, account and region required")
+    credentials = session.get_credentials()
+    require(credentials is not None, "Temporary AWS role session required")
+    frozen = credentials.get_frozen_credentials()
+    auth = validated_credentials({"access_key":frozen.access_key, "secret_key":frozen.secret_key,
+                                  "session_token":frozen.token}, True)
+    # Pass the same in-memory snapshot to both STS and S3, rather than allow
+    # another provider resolution or refresh between verification and use.
+    sts = session.create_client("sts", region_name=region,
+                                endpoint_url="https://sts."+region+".amazonaws.com",
+                                verify=str(ca), aws_access_key_id=auth["access_key"],
+                                aws_secret_access_key=auth["secret_key"],
+                                aws_session_token=auth["session_token"], config=config)
+    with closing(sts):
+        identity = sts.get_caller_identity()
+    require(type(identity) is dict and identity.get("Account") == account
+            and type(identity.get("Arn")) is str and len(identity["Arn"]) <= 2048,
+            "Unexpected AWS session account or identity")
+    match = AWS_ASSUMED_ROLE.fullmatch(identity["Arn"])
+    require(match is not None and match.group(1) == account and match.group(2) == expected_role,
+            "Unexpected AWS role identity")
+    return auth
+
+
+def sdk_role_credentials(ca, region, account, expected_role):
+    from botocore.session import Session
+    from botocore.config import Config
+    return resolve_role_session(Session(), ca, region, account, expected_role,
+                                Config(signature_version="v4", connect_timeout=3, read_timeout=5,
+                                       proxies={}, retries={"total_max_attempts":1,"mode":"standard"}))
+
+
 def s3_client(endpoint, ca, credentials, region="us-east-1"):
     from botocore.session import Session
     from botocore.config import Config
@@ -66,7 +118,8 @@ def s3_client(endpoint, ca, credentials, region="us-east-1"):
 
 
 class Archive:
-    def __init__(self, endpoint, tenant, ca, credential_file, days=30, *, aws_region=None, aws_account=None):
+    def __init__(self, endpoint, tenant, ca, credential_file, days=30, *, aws_region=None, aws_account=None,
+                 aws_session_role=None):
         p = urlsplit(endpoint)
         require(p.scheme == "https" and p.hostname and p.port is not None
                 and p.username is None and p.password is None and p.path in ("", "/")
@@ -86,14 +139,18 @@ class Archive:
         ca = Path(ca)
         require(ca.is_file() and not ca.is_symlink() and 0 < ca.stat().st_size <= 131072,
                 "Invalid archive CA")
-        auth = decode(read_copy(credential_file))
-        required = {"access_key","secret_key","session_token"} if native else {"access_key","secret_key"}
-        require(type(auth) is dict and set(auth) == required
-                and all(type(v) is str and 3 <= len(v) <= (16384 if k == "session_token" else 256)
-                        and all(33 <= ord(c) <= 126 for c in v) for k,v in auth.items()),
-                "Invalid archive credential")
+        require((credential_file is None) != (aws_session_role is None), "Choose exactly one archive credential source")
+        require(aws_session_role is None or (native and type(aws_session_role) is str
+                                             and AWS_ROLE.fullmatch(aws_session_role)),
+                "SDK role authentication requires a native AWS profile")
         self.aws_account, self.aws_region = aws_account, aws_region
         self.tenant, self.bucket, self.days = label(tenant), bucket_name(tenant,aws_account), days
+        self.sdk_role_verified = False
+        if aws_session_role is None:
+            auth = validated_credentials(decode(read_copy(credential_file)), native)
+        else:
+            auth = sdk_role_credentials(ca, aws_region, aws_account, aws_session_role)
+            self.sdk_role_verified = True
         identity = {"origin":endpoint.rstrip("/"),"bucket":self.bucket,
                     "ca_sha256":digest(ca.read_bytes()),"days":days}
         if native:
@@ -304,14 +361,18 @@ def target_preflight(client, exporter):
             "target":client.target,"native_aws_profile":native,
             "bucket_versioning_enabled":True,"object_lock_enabled":True,
             "expected_aws_owner_and_region_checked":native,
+            "expected_aws_role_verified":getattr(client,"sdk_role_verified",False),
             "write_authorization_verified":False,"object_retention_verified":False,
             "budget_verified":False,"remote_pilot_accepted":False,"production_acceptance":False}
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("endpoint","tenant","exporter","ca","credential-file"):
+    for name in ("endpoint","tenant","exporter","ca"):
         p.add_argument("--"+name,required=True)
+    auth=p.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--credential-file")
+    auth.add_argument("--aws-session-role",help="Verify a temporary SDK session against this exact AWS role name")
     p.add_argument("--state")
     p.add_argument("--days",type=int,default=30)
     p.add_argument("--aws-region")
@@ -328,7 +389,8 @@ def main(argv=None):
     if a.verify_batch is not None and a.limit is not None:
         p.error("--verify-batch must not specify --limit")
     try:
-        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,aws_account=a.aws_account)
+        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,
+                    aws_account=a.aws_account,aws_session_role=a.aws_session_role)
         if a.check_target:
             result=target_preflight(c,a.exporter)
         else:

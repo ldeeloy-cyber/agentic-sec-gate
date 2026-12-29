@@ -132,8 +132,11 @@ def main(argv=None):
     restore=commands.add_parser("recover")
     audit=commands.add_parser("check-receipt")
     for command in (export,restore,audit):
-        for name in ("endpoint","tenant","exporter","ca","credential-file"):
+        for name in ("endpoint","tenant","exporter","ca"):
             command.add_argument("--"+name,required=True)
+        auth=command.add_mutually_exclusive_group(required=True)
+        auth.add_argument("--credential-file")
+        auth.add_argument("--aws-session-role",help="Verify a temporary SDK session against this exact AWS role name")
         command.add_argument("--days",type=int,default=30)
         command.add_argument("--aws-region")
         command.add_argument("--aws-account")
@@ -147,7 +150,8 @@ def main(argv=None):
     audit.add_argument("--min-remaining-seconds",type=int,default=0)
     a=p.parse_args(argv)
     try:
-        client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,aws_account=a.aws_account)
+        client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,
+                       aws_account=a.aws_account,aws_session_role=a.aws_session_role)
         report=(export_receipt(ArchiveDelivery(a.state),client,a.exporter,a.batch_id,a.output)
                 if a.command=="export-receipt" else recover(client,a.exporter,a.receipt,a.receipt_sha256,
                     getattr(a,"output",None),getattr(a,"min_remaining_seconds",0)))

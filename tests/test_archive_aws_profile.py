@@ -6,9 +6,12 @@ from pathlib import Path
 import tempfile
 from time import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, sentinel
+from types import SimpleNamespace
 
-from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, digest, main, utc
+from integrations.wazuh.archive_delivery import (Archive, ArchiveDelivery, bucket_name, digest, main, utc,
+                                                  resolve_role_session)
+from integrations.wazuh.archive_recovery import main as recovery_main
 from integrations.wazuh.remote_ingest import IntakeError, canonical
 
 ACCOUNT="123456789012"  # Synthetic account identifier; no live AWS operations.
@@ -180,6 +183,155 @@ class AWSArchiveProfileTests(unittest.TestCase):
         self.assertEqual(out.getvalue(),"")
         self.assertNotIn("synthetic private remote error",err.getvalue())
         client.put_object.assert_not_called()
+
+
+    def sdk_session(self, arn=None, account=ACCOUNT, token="synthetic_temporary_token"):
+        session=Mock()
+        source=session.get_credentials.return_value
+        source.get_frozen_credentials.return_value=SimpleNamespace(
+            access_key="synthetic_access",secret_key="synthetic_secret",token=token)
+        sts=session.create_client.return_value
+        sts.get_caller_identity.return_value={"Account":account,"Arn":arn if arn is not None else
+            "arn:aws:sts::"+ACCOUNT+":assumed-role/ArchiveReader/lab-session"}
+        return session,source,sts
+
+    def test_resolve_one_frozen_session_exact_role_account_and_regional_tls(self):
+        session,source,sts=self.sdk_session()
+        auth=resolve_role_session(session,self.ca,REGION,ACCOUNT,"ArchiveReader",sentinel.config)
+        self.assertEqual(auth,{"access_key":"synthetic_access","secret_key":"synthetic_secret",
+                               "session_token":"synthetic_temporary_token"})
+        session.get_credentials.assert_called_once_with()
+        source.get_frozen_credentials.assert_called_once_with()
+        session.create_client.assert_called_once_with(
+            "sts",region_name=REGION,endpoint_url="https://sts."+REGION+".amazonaws.com",
+            verify=str(self.ca),aws_access_key_id=auth["access_key"],
+            aws_secret_access_key=auth["secret_key"],aws_session_token=auth["session_token"],
+            config=sentinel.config)
+        sts.get_caller_identity.assert_called_once_with()
+        sts.close.assert_called_once_with()
+
+    def test_role_session_static_or_missing_credentials_refused_before_sts(self):
+        for token in (None,"","bad token"):
+            session,source,sts=self.sdk_session(token=token)
+            with self.subTest(token=token),self.assertRaises(IntakeError):
+                resolve_role_session(session,self.ca,REGION,ACCOUNT,"ArchiveReader",sentinel.config)
+            session.create_client.assert_not_called()
+        session,source,sts=self.sdk_session()
+        session.get_credentials.return_value=None
+        with self.assertRaises(IntakeError):
+            resolve_role_session(session,self.ca,REGION,ACCOUNT,"ArchiveReader",sentinel.config)
+        session.create_client.assert_not_called()
+
+    def test_role_identity_rejects_root_user_other_role_and_account_mismatch(self):
+        for arn,account in (
+            ("arn:aws:iam::"+ACCOUNT+":root",ACCOUNT),
+            ("arn:aws:iam::"+ACCOUNT+":user/ArchiveReader",ACCOUNT),
+            ("arn:aws:sts::"+ACCOUNT+":assumed-role/OtherRole/lab-session",ACCOUNT),
+            ("arn:aws:sts::123456789013:assumed-role/ArchiveReader/lab-session",ACCOUNT),
+            ("arn:aws:sts::"+ACCOUNT+":assumed-role/ArchiveReader/lab-session","123456789013"),
+            ("arn:aws:sts::"+ACCOUNT+":assumed-role/ArchiveReader/extra/lab-session",ACCOUNT),
+            ("arn:aws-cn:sts::"+ACCOUNT+":assumed-role/ArchiveReader/lab-session",ACCOUNT)):
+            with self.subTest(arn=arn,account=account):
+                session,source,sts=self.sdk_session(arn,account)
+                with self.assertRaises(IntakeError):
+                    resolve_role_session(session,self.ca,REGION,ACCOUNT,"ArchiveReader",sentinel.config)
+                sts.close.assert_called_once_with()
+
+    def test_native_sdk_role_has_same_target_and_never_reads_credential_file(self):
+        baseline=self.profile()
+        self.factory.reset_mock()
+        auth={"access_key":"synthetic_access","secret_key":"synthetic_secret","session_token":"new_synthetic_token"}
+        with patch("integrations.wazuh.archive_delivery.sdk_role_credentials",return_value=auth) as resolve, \
+             patch("integrations.wazuh.archive_delivery.read_copy") as read:
+            c=Archive(ENDPOINT,"alpha",self.ca,None,1,aws_region=REGION,
+                      aws_account=ACCOUNT,aws_session_role="ArchiveReader")
+        read.assert_not_called()
+        resolve.assert_called_once_with(self.ca,REGION,ACCOUNT,"ArchiveReader")
+        self.factory.assert_called_once_with(ENDPOINT,self.ca,auth,REGION)
+        self.assertIs(c.sdk_role_verified,True)
+        self.assertIs(baseline.sdk_role_verified,False)
+        self.assertEqual(c.target,baseline.target)
+
+    def test_sdk_role_source_exclusive_and_native_only(self):
+        for args in (
+            {"endpoint":ENDPOINT,"credential_file":self.cred,"aws_region":REGION,
+             "aws_account":ACCOUNT,"aws_session_role":"ArchiveReader"},
+            {"endpoint":ENDPOINT,"credential_file":None,"aws_region":REGION,
+             "aws_account":ACCOUNT,"aws_session_role":None},
+            {"endpoint":"https://archive.example.invalid:443","credential_file":None,
+             "aws_session_role":"ArchiveReader"},
+            {"endpoint":ENDPOINT,"credential_file":None,"aws_region":REGION,
+             "aws_account":ACCOUNT,"aws_session_role":"bad/role"}):
+            with self.subTest(args=args),patch("integrations.wazuh.archive_delivery.sdk_role_credentials") as resolve:
+                with self.assertRaises(IntakeError):
+                    Archive(tenant="alpha",ca=self.ca,days=1,**args)
+                resolve.assert_not_called()
+        self.factory.assert_not_called()
+
+    def sdk_cli_args(self):
+        args=self.cli_args()
+        pos=args.index("--credential-file")
+        args[pos:pos+2]=["--aws-session-role","ArchiveReader"]
+        return args
+
+    def test_sdk_role_cli_check_target_passes_redacted_identity_flag(self):
+        client=self.factory.return_value
+        client.get_bucket_location.return_value={"LocationConstraint":REGION}
+        client.get_bucket_versioning.return_value={"Status":"Enabled"}
+        client.get_object_lock_configuration.return_value={"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}}
+        with patch("integrations.wazuh.archive_delivery.sdk_role_credentials",return_value=self.auth), \
+             patch("integrations.wazuh.archive_delivery.Store") as store, redirect_stdout(StringIO()) as out:
+            self.assertEqual(main(self.sdk_cli_args()+["--check-target"]),0)
+        store.assert_not_called()
+        report=json.loads(out.getvalue())
+        self.assertIs(report["expected_aws_role_verified"],True)
+        self.assertIs(report["write_authorization_verified"],False)
+        self.assertIs(report["budget_verified"],False)
+        self.assertNotIn(ACCOUNT,out.getvalue())
+        self.assertNotIn("ArchiveReader",out.getvalue())
+        self.assertNotIn(self.auth["session_token"],out.getvalue())
+        client.put_object.assert_not_called()
+
+    def test_sdk_role_failure_redacted_before_s3_or_store(self):
+        with patch("integrations.wazuh.archive_delivery.sdk_role_credentials",side_effect=IntakeError("private role error")), \
+             patch("integrations.wazuh.archive_delivery.Store") as store, redirect_stdout(StringIO()) as out, \
+             redirect_stderr(StringIO()) as err:
+            self.assertEqual(main(self.sdk_cli_args()+["--state",str(self.root)]),2)
+        store.assert_not_called()
+        self.factory.assert_not_called()
+        self.assertEqual(out.getvalue(),"")
+        self.assertNotIn("private role error",err.getvalue())
+
+    def test_sdk_role_recovery_cli_uses_role_without_credential_file(self):
+        args=["check-receipt"]+self.sdk_cli_args()+["--receipt","private-receipt.json","--receipt-sha256","a"*64]
+        with patch("integrations.wazuh.archive_recovery.Archive") as archive, \
+             patch("integrations.wazuh.archive_recovery.recover",return_value={"status":"synthetic"}) as recover, \
+             redirect_stdout(StringIO()):
+            self.assertEqual(recovery_main(args),0)
+        archive.assert_called_once_with(ENDPOINT,"alpha",str(self.ca),None,1,
+                                        aws_region=REGION,aws_account=ACCOUNT,aws_session_role="ArchiveReader")
+        recover.assert_called_once()
+
+
+    def test_sts_error_never_yields_credentials(self):
+        session,source,sts=self.sdk_session()
+        sts.get_caller_identity.side_effect=IntakeError("synthetic STS failure")
+        with self.assertRaises(IntakeError):
+            resolve_role_session(session,self.ca,REGION,ACCOUNT,"ArchiveReader",sentinel.config)
+        sts.close.assert_called_once_with()
+
+    def test_cli_rejects_both_or_neither_auth_source(self):
+        args=self.cli_args()
+        pos=args.index("--credential-file")
+        no_auth=args[:pos]+args[pos+2:]
+        both=args+["--aws-session-role","ArchiveReader"]
+        for base in (no_auth,both):
+            for command,argv in (
+                (main,base+["--check-target"]),
+                (recovery_main,["check-receipt"]+base+["--receipt","private.json","--receipt-sha256","a"*64])):
+                with self.subTest(argv=argv),redirect_stderr(StringIO()),self.assertRaises(SystemExit):
+                    command(argv)
+        self.factory.assert_not_called()
 
 
 if __name__=="__main__":
