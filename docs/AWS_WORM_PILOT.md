@@ -35,3 +35,18 @@ UTC retention time, denial and positive-control evidence, and verified
 cleanup; neither static IAM checks nor the local fixture prove native AWS
 acceptance. The WORM pilot alone does not validate remote SIEM or complete
 macro item 18. No new release approval or main ruleset change.
+
+## Resume following first approved execution
+
+Run 52608861902 verified native bucket provisioning and both OIDC roles;
+writer failed before confirming retention and did not run the independent
+verifier. The likely cause is the adapter's intentional 128 KiB maximum
+explicit CA size versus the larger OS bundle. The candidate now creates a
+private compact bundle of five OS-distributed ATS WebPKI root certificates,
+checking their official SPKI hashes ([ATS repository](https://www.amazontrust.com/repository/)).
+TLS peer verification remains enabled. The workflow no longer contains
+any provisioning step and accepts only `resume` (writer/verifier) or
+`cleanup`; resume first requires the exact existing tagged bucket and
+zero versions, aborting if either known object is already present.
+Redacted checkpoint/error categories permit safe diagnosis without raw
+SDK exceptions. No IAM policy expansion or replacement bucket.

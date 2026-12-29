@@ -54,10 +54,10 @@ jobs:
           [[ ! -L .github/aws-worm-pilot.request ]]
           [[ "$(wc -l < .github/aws-worm-pilot.request)" == 1 ]]
           mode="$(cat .github/aws-worm-pilot.request)"
-          [[ "$mode" == "create" || "$mode" == "cleanup" ]]
+          [[ "$mode" == "resume" || "$mode" == "cleanup" ]]
           printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
           sha256sum --check --status <<'PINS'
-          d2c61fc1c41f2873e52ec4d3ae563f3f75d12693553dbad4115b01e31a217aca  admin/aws_worm_pilot.py
+          fd2a71f2e77177350594b63bc3d637e87db286a43cb02f32905d1fdd223b650d  admin/aws_worm_pilot.py
           c8285926d02bc56a81168be254e5e3427777de2f831f24eafc0d484a5b7f4dea  admin/aws_trial_preflight.py
           8883605705d61b4bc1f6938187ec2918d2d8ad3b73818dcc09c700c96232e785  integrations/wazuh/archive_delivery.py
           b5e65f767bac1c60494b0cc90a6b8606e5c6d2256193fe0961187e64a4a4a184  integrations/wazuh/archive_recovery.py
@@ -74,25 +74,8 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: --require-hashes -r integrations/wazuh/archive-linux.lock
           python -m pip check
-      - name: Obtain temporary provision identity
-        if: steps.request.outputs.mode == 'create'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
-        with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormProvision
-          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
-          aws-region: us-east-2
-          audience: sts.amazonaws.com
-          role-session-name: worm-${{ github.run_id }}-${{ github.run_attempt }}-provision
-          role-duration-seconds: 900
-          mask-aws-account-id: true
-          unset-current-credentials: true
-          output-credentials: false
-          disable-retry: true
-      - name: Execute exact bounded provision stage
-        if: steps.request.outputs.mode == 'create'
-        run: python -B -m admin.aws_worm_pilot provision
       - name: Obtain temporary write identity
-        if: steps.request.outputs.mode == 'create'
+        if: steps.request.outputs.mode == 'resume'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormWriter
@@ -106,10 +89,10 @@ jobs:
           output-credentials: false
           disable-retry: true
       - name: Execute exact bounded write stage
-        if: steps.request.outputs.mode == 'create'
+        if: steps.request.outputs.mode == 'resume'
         run: python -B -m admin.aws_worm_pilot write
       - name: Obtain temporary verify identity
-        if: steps.request.outputs.mode == 'create'
+        if: steps.request.outputs.mode == 'resume'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormVerifier
@@ -123,7 +106,7 @@ jobs:
           output-credentials: false
           disable-retry: true
       - name: Execute exact bounded verify stage
-        if: steps.request.outputs.mode == 'create'
+        if: steps.request.outputs.mode == 'resume'
         run: python -B -m admin.aws_worm_pilot verify
       - name: Obtain temporary cleanup identity
         if: steps.request.outputs.mode == 'cleanup'

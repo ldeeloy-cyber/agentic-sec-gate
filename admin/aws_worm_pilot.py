@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 from datetime import datetime, timedelta, timezone
 from contextlib import closing
 from pathlib import Path
@@ -25,6 +26,40 @@ ROLES = {"provision":"AgenticSecGateWormProvision", "write":"AgenticSecGateWormW
 TAG = {"Key":"AgenticSecGatePilot", "Value":"worm-20261229"}
 CONTROL = "pilot-control/one.json"
 CA = "/etc/ssl/certs/ca-certificates.crt"
+# ATS WebPKI root SPKI hashes, verified against the official ATS repository.
+# The project adapter intentionally limits its explicit CA file to 128 KiB;
+# use a bounded subset of OS-distributed AWS roots, not a disabled TLS check.
+AWS_ROOTS = (
+    ("Amazon_Root_CA_1.crt", "fbe3018031f9586bcbf41727e417b7d1c45c2f47f93be372a17b96b50757d5a2"),
+    ("Amazon_Root_CA_2.crt", "7f4296fc5b6a4e3b35d3c369623e364ab1af381d8fa7121533c9d6c633ea2461"),
+    ("Amazon_Root_CA_3.crt", "36abc32656acfc645c61b71613c4bf21c787f5cabbee48348d58597803d7abc9"),
+    ("Amazon_Root_CA_4.crt", "f7ecded5c66047d28ed6466b543c40e0743abe81d109254dcf845d4c2c7853c5"),
+    ("Starfield_Services_Root_Certificate_Authority_-_G2.crt", "2b071c59a0a0ae76b0eadb2bad23bad4580b69c3601b630c2eaf0613afa83f92"),
+)
+CHECKPOINT = "initialization"
+
+def checkpoint(label):
+    global CHECKPOINT
+    CHECKPOINT = label
+    print("WORM checkpoint:", label, flush=True)
+
+def aws_ca_bundle(path):
+    root=Path("/usr/share/ca-certificates/mozilla")
+    certs=[]
+    for name, expected in AWS_ROOTS:
+        p=root/name
+        require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<8192)
+        raw=p.read_bytes()
+        pub=subprocess.run(["openssl","x509","-pubkey","-noout"],input=raw,capture_output=True,check=True,timeout=5).stdout
+        der=subprocess.run(["openssl","pkey","-pubin","-outform","DER"],input=pub,capture_output=True,check=True,timeout=5).stdout
+        require(hashlib.sha256(der).hexdigest()==expected)
+        certs.append(raw.rstrip()+b"\n")
+    bundle=b"".join(certs)
+    require(0<len(bundle)<=131072)
+    with path.open("xb") as stream:
+        stream.write(bundle)
+    return path
+
 PUBLIC = dict(BlockPublicAcls=True, IgnorePublicAcls=True, BlockPublicPolicy=True, RestrictPublicBuckets=True)
 CONFIG = Config(signature_version="s3v4", s3={"addressing_style":"path"}, connect_timeout=5,
                 read_timeout=10, proxies={}, retries={"total_max_attempts":1,"mode":"standard"})
@@ -101,28 +136,39 @@ def provision(s,a,key):
     require(not inventory(s,a,key))
     print("WORM bucket: owned, private, TLS-only, SSE-S3, versioned, Object Lock enabled; empty.")
 
-def archive(account, role):
-    return Archive("https://s3."+REGION+".amazonaws.com:443",TENANT,CA,None,days=1,
+def archive(account, role, ca):
+    return Archive("https://s3."+REGION+".amazonaws.com:443",TENANT,ca,None,days=1,
                    aws_region=REGION,aws_account=account,aws_session_role=role)
 
 def write(s,a,account,event,batch,raw,key):
+    checkpoint("writer-bucket-configuration")
     check_bucket(s,a)
-    require(not inventory(s,a,key))
+    checkpoint("writer-empty-inventory")
+    existing=inventory(s,a,key)
+    print("Known version count before writing:",len(existing),flush=True)
+    require(not existing)
     with TemporaryDirectory() as td:
         root=Path(td); state=root/"state"; state.mkdir(mode=0o700); receipts=root/"receipts"; receipts.mkdir(mode=0o700)
+        checkpoint("writer-local-ledger")
         ledger=ArchiveDelivery(state)
         with ledger.store.connect() as db:
             db.execute("INSERT INTO records(tenant,exporter,seq,event_id,body) VALUES (?,?,?,?,?)",
                        (TENANT,EXPORTER,1,event["id"],canonical(event)))
-        c=archive(account,ROLES["write"])
+        checkpoint("writer-bounded-trust-store")
+        ca=aws_ca_bundle(root/"aws-roots.pem")
+        checkpoint("writer-native-role-authentication")
+        c=archive(account,ROLES["write"],ca)
+        checkpoint("writer-native-delivery")
         observed=ledger.deliver(c,EXPORTER)
         require(observed["status"]=="WORM_VERSION_VERIFIED" and observed["object_sha256"]==digest(raw))
+        checkpoint("writer-detached-recovery")
         result=export_receipt(ledger,c,EXPORTER,batch["batch_id"],receipts)
         detached=recover(c,EXPORTER,receipts/result["filename"],result["receipt_file_sha256"],min_remaining_seconds=84600)
         require(detached["status"]=="WORM_PROJECTION_VERIFIED" and detached["event_count"]==1)
         deadline=datetime.fromtimestamp(observed["retain_until"],timezone.utc)
         require(datetime.now(timezone.utc)+timedelta(hours=23,minutes=30)<deadline<=datetime.now(timezone.utc)+timedelta(hours=24))
         print("Native adapter: one exact version, checksum, receipt and detached recovery verified; retain-until UTC:",deadline.isoformat())
+    checkpoint("writer-unretained-control")
     control=s.put_object(**a,Key=CONTROL,Body=b"{}",ContentType="application/json",IfNoneMatch="*",ServerSideEncryption="AES256")
     require(control.get("VersionId") and control["VersionId"]!="null")
     require(set(inventory(s,a,key))=={key,CONTROL})
@@ -138,6 +184,7 @@ def denied(operation):
         raise ValueError("lock mutation unexpectedly succeeded")
 
 def verify(s,a,account,raw,key):
+    checkpoint("verifier-bucket-configuration")
     check_bucket(s,a)
     versions=inventory(s,a,key)
     require(set(versions)=={key,CONTROL})
@@ -145,17 +192,26 @@ def verify(s,a,account,raw,key):
     retention=s.get_object_retention(**target)["Retention"]
     expiry=retention["RetainUntilDate"]
     require(retention["Mode"]=="COMPLIANCE" and expiry>datetime.now(timezone.utc)+timedelta(hours=23))
-    c=archive(account,ROLES["verify"])
-    observed,receipt=c.fetch_version(key,digest(raw),int(expiry.timestamp()),versions[key])
-    require(observed==raw)
-    s.delete_object(**a,Key=CONTROL,VersionId=versions[CONTROL])
-    require(inventory(s,a,key)=={key:versions[key]})
-    denied(lambda:s.delete_object(**target))
-    denied(lambda:s.put_object_retention(**target,Retention={"Mode":"COMPLIANCE",
-                                                            "RetainUntilDate":expiry-timedelta(hours=1)}))
-    require(s.get_object_retention(**target)["Retention"]==retention)
-    require(c.fetch_version(key,digest(raw),int(expiry.timestamp()),versions[key])[0]==raw)
-    require(inventory(s,a,key)=={key:versions[key]})
+    with TemporaryDirectory() as td:
+        checkpoint("verifier-bounded-trust-store")
+        ca=aws_ca_bundle(Path(td)/"aws-roots.pem")
+        checkpoint("verifier-native-role-authentication")
+        c=archive(account,ROLES["verify"],ca)
+        checkpoint("verifier-exact-version-readback")
+        observed,receipt=c.fetch_version(key,digest(raw),int(expiry.timestamp()),versions[key])
+        require(observed==raw)
+        checkpoint("verifier-positive-deletion-control")
+        s.delete_object(**a,Key=CONTROL,VersionId=versions[CONTROL])
+        require(inventory(s,a,key)=={key:versions[key]})
+        checkpoint("verifier-locked-delete-denial")
+        denied(lambda:s.delete_object(**target))
+        checkpoint("verifier-retention-shortening-denial")
+        denied(lambda:s.put_object_retention(**target,Retention={"Mode":"COMPLIANCE",
+                                                                "RetainUntilDate":expiry-timedelta(hours=1)}))
+        require(s.get_object_retention(**target)["Retention"]==retention)
+        checkpoint("verifier-final-exact-version")
+        require(c.fetch_version(key,digest(raw),int(expiry.timestamp()),versions[key])[0]==raw)
+        require(inventory(s,a,key)=={key:versions[key]})
     print("Positive control: unretained version removed. COMPLIANCE version delete and shorten denied; exact data recovered again.")
     print("Protected synthetic version retained until UTC:",expiry.isoformat())
 
@@ -184,6 +240,7 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument("phase",choices=ROLES); phase=p.parse_args().phase
     account=os.environ["ACCOUNT"]
     require(len(account)==12 and account.isascii() and account.isdigit())
+    checkpoint("role-and-free-plan")
     plan(phase,account)
     event,batch,raw,key=fixture()
     a=args(account)
@@ -196,7 +253,18 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except Exception:
-        # No AWS account, bucket, version, raw SDK exceptions or credentials in public logs.
-        print("Bounded WORM stage blocked; do not retry creation blindly.",flush=True)
+    except Exception as exc:
+        # Allowlisted diagnostic categories only; never raw SDK exceptions/identifiers.
+        category="local-check"
+        if isinstance(exc,ClientError):
+            value=exc.response.get("Error",{}).get("Code")
+            if value in {"AccessDenied","AccessDeniedException","InvalidRequest","InvalidArgument","NoSuchBucket",
+                         "PreconditionFailed","MalformedXML","InvalidDigest","BadDigest","OperationAborted"}:
+                category=value
+            else:
+                category="aws-client-error"
+        elif type(exc).__name__ in {"SSLError","EndpointConnectionError","ConnectTimeoutError","ReadTimeoutError",
+                                   "IntakeError","FileNotFoundError","CalledProcessError","OperationalError"}:
+            category=type(exc).__name__
+        print("Bounded WORM stage blocked:",CHECKPOINT,category,"; no blind retry.",flush=True)
         raise SystemExit(1)
