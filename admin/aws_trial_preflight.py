@@ -20,6 +20,9 @@ IDENTITY_QUERY="{arn:Arn}"
 ASSUMED_ROLE=re.compile(r"arn:aws:sts::[0-9]{12}:assumed-role/[A-Za-z0-9_+=,.@-]{1,64}/[A-Za-z0-9_+=,.@-]{2,64}")
 PLAN_QUERY="{plan:accountPlanType,status:accountPlanStatus,credits:accountPlanRemainingCredits.amount,currency:accountPlanRemainingCredits.unit,expires:accountPlanExpirationDate}"
 ZONE_QUERY="AvailabilityZones[].{id:ZoneId,region:RegionName,state:State,type:ZoneType}"
+PLACEMENT_QUERY="AvailabilityZones[].{id:ZoneId,name:ZoneName,region:RegionName,state:State,type:ZoneType}"
+HOST_QUERY="Reservations[].{owner:OwnerId,hosts:Instances[].{id:InstanceId,zone:Placement.AvailabilityZone,vpc:VpcId,subnet:SubnetId,private:PrivateIpAddress,state:State.Name,imds:MetadataOptions.HttpTokens,tag_pilot:Tags[?Key==\'AgenticSecGatePilot\'].Value,tag_role:Tags[?Key==\'AgenticSecGateRole\'].Value,tag_source:Tags[?Key==\'AgenticSecGateSource\'].Value}}"
+INSTANCE_ID=re.compile(r"i-(?:[0-9a-f]{8}|[0-9a-f]{17})")
 TYPE_QUERY="InstanceTypes[].{type:InstanceType,eligible:FreeTierEligible,vcpu:VCpuInfo.DefaultVCpus,memory_mib:MemoryInfo.SizeInMiB,architectures:ProcessorInfo.SupportedArchitectures,usage:SupportedUsageClasses,root:SupportedRootDeviceTypes}"
 OFFER_QUERY="InstanceTypeOfferings[].{type:InstanceType,zone:Location}"
 MAX_ROWS=1000
@@ -49,7 +52,8 @@ def reject_constant(_):
 def cli(region,service,operation,query,extra=()):
     require(type(region) is str and REGION.fullmatch(region))
     allowed={("sts","get-caller-identity",IDENTITY_QUERY),("freetier","get-account-plan-state",PLAN_QUERY),("ec2","describe-availability-zones",ZONE_QUERY),
-             ("ec2","describe-instance-types",TYPE_QUERY),("ec2","describe-instance-type-offerings",OFFER_QUERY)}
+             ("ec2","describe-instance-types",TYPE_QUERY),("ec2","describe-instance-type-offerings",OFFER_QUERY),
+             ("ec2","describe-availability-zones",PLACEMENT_QUERY),("ec2","describe-instances",HOST_QUERY)}
     require((service,operation,query) in allowed)
     if service=="freetier":
         require(region=="us-east-1" and not extra)
@@ -58,7 +62,11 @@ def cli(region,service,operation,query,extra=()):
         require(region=="us-east-1" and not extra)
         endpoint="https://sts.us-east-1.amazonaws.com"
     else:
-        if operation=="describe-availability-zones":
+        if operation=="describe-instances":
+            require(type(extra) is tuple and len(extra)==3 and extra[0]=="--instance-ids"
+                    and all(type(v) is str and INSTANCE_ID.fullmatch(v) for v in extra[1:])
+                    and extra[1]!=extra[2])
+        elif operation=="describe-availability-zones":
             require(extra==("--filters","Name=state,Values=available","Name=zone-type,Values=availability-zone"))
         elif operation=="describe-instance-types":
             require(extra==("--filters","Name=free-tier-eligible,Values=true"))

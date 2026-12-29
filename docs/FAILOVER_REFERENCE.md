@@ -239,3 +239,63 @@ and denies observer runtime mutation; the lab and candidate CI are not
 a multi-host pilot.
 
 For an authorized multi-host drill, record fault-domain proof, fencing, partition/concurrency, reinstated protection and RTO/RPO evidence under the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md#multi-host-ha-controls). Admission checks the signed packet, not the physical topology or correctness of external observations.
+
+## AWS control-plane placement collection (non-production reference)
+
+After the sponsor separately authorizes an isolated lab, confirms its Free
+plan/credits, cost and duration, and provisions two approved instances, the
+read-only collector checks the specific pair against AWS control-plane
+metadata. It requires an already authenticated, temporary assumed-role
+session in the **expected account**, then an active Free plan with positive
+unexpired credits. It never lists arbitrary instances or creates, stops,
+promotes or modifies any resources. Use only the approved STS identity,
+Free Tier read, EC2 DescribeInstances and DescribeAvailabilityZones actions.
+A role or plan mismatch stops before the instance query.
+
+The sponsor supplies a private, exact JSON placement plan, separately from
+the signed external pilot acceptance plan. Keep it in a mode-0700 directory,
+mode-0600 file, and obtain its SHA-256 pin out of band. Fields:
+
+| Field | Contract |
+| --- | --- |
+| schema_version, scope | integer 1, `isolated-nonproduction-pilot` |
+| account, region | Exact approved commercial AWS account ID and region |
+| pilot_id, source_commit | Approved pilot label and exact tested source SHA (40 lowercase hex) |
+| vpc | Exact approved VPC ID |
+| nonce | Fresh independent 32-byte random value, lowercase hex |
+| nodes | Exactly two objects, each having `role` (`primary` or `standby`), `instance_id`, `private_ip` (approved RFC1918 address) |
+
+The resource owner explicitly tags each approved instance with
+`AgenticSecGatePilot` (pilot ID), `AgenticSecGateRole` (primary or standby)
+and `AgenticSecGateSource` (source SHA). Tags are operator-controlled labels,
+not proof of code execution or a signed attestation; independently verify
+the source and identities before executing the actual drill.
+
+From an exact candidate checkout, with the private plan prepared and the
+approved temporary session active:
+
+```sh
+python3 -m admin.aws_ha_metadata \
+  --plan /private/placement-plan.json \
+  --plan-sha256 APPROVED_PLACEMENT_PLAN_SHA256
+```
+
+This requests only the two pinned instance IDs. It checks reservation owner,
+instance state, required IMDSv2, VPC, separate subnets, expected private IPs,
+exact role/pilot/source tags and distinct standard AZ **IDs** from AWS
+metadata. It emits a redacted `DISTINCT_STANDARD_AZS_REPORTED` JSON sample
+or exit 2 with a generic error. Each role binding has a keyed SHA-256
+commitment over the private plan fields and observed subnet/AZ ID; the
+reviewer needs the private nonce, plan and independently obtained placement
+metadata to compare it. The nonce is not an independent signature and the
+timestamp is the operator's clock, not a provider timestamp.
+
+This sample does **not** verify network isolation, database endpoint
+identity, actual deployed commit, physical host independence beyond AWS
+reported placement, RTO/RPO, partition/fencing, or independent observation.
+Keep it private with actual provider observations and separately verify
+the PostgreSQL TLS endpoint-to-instance bindings, both node workloads,
+the independent fault-domain evidence, fencing and failback drills. Review
+against the full signed pilot acceptance contract; no automatic admission or
+GA claim follows. Synthetic tests, including hash-locked JMESPath response
+projection in the existing read-only WORM CI lane, never access AWS.
