@@ -133,3 +133,107 @@ class ProvenanceTests(unittest.TestCase):
         original.symlink_to(moved)
         with self.assertRaises(VerificationError):
             self.verify()
+
+    def make_evaluation_binding(self):
+        from ai_ml_bom import build_bom,manifest_inventory
+        from integrations.provenance import supplier_binding as binding
+        from unittest.mock import patch
+        self.dataset={"sha256":"d"*64,"case_count":2}
+        manifest=self.value["manifest_sha256"]
+        inventory={"model":"test:1","manifest_sha256":manifest,
+                   "layers":manifest_inventory("test:1",self.manifest.read_bytes(),manifest),
+                   "evaluation_dataset":self.dataset}
+        self.observed={"status":"PASSED","model":"test:1","manifest_sha256":manifest,"inventory":inventory}
+        self.bom=build_bom([inventory])
+        self.observed_path=self.root/"model-report.json";self.bom_path=self.root/"bom.json"
+        self.run_path=self.root/"run-report.json"
+        self.run={"schema_version":1,"status":"PASSED","source_sha":"a"*40,
+                  "workflow_sha":"b"*40,"run_id":"123","inputs_sha256":{},"bom_sha256":""}
+        # The production inventory remains the three pinned models. This
+        # disposable mapping exists only for the synthetic test manifest.
+        patcher=patch.dict(binding.OBSERVED_MODELS,{"test:1":("model-report.json",manifest,self.dataset)},clear=True)
+        patcher.start();self.addCleanup(patcher.stop)
+        self.write_evaluation()
+
+    def write_evaluation(self):
+        self.observed_path.write_bytes(json.dumps(self.observed).encode())
+        self.bom_path.write_bytes(json.dumps(self.bom).encode())
+        self.run["inputs_sha256"]["model-report.json"]=sha(self.observed_path.read_bytes())
+        self.run["bom_sha256"]=sha(self.bom_path.read_bytes())
+        self.run_path.write_bytes(json.dumps(self.run).encode())
+        self.run_pin=sha(self.run_path.read_bytes())
+
+    def binding(self,**kwargs):
+        from integrations.provenance.supplier_binding import bind
+        args=dict(run_report_path=self.run_path,run_report_sha256=self.run_pin,source="a"*40,
+                  workflow="b"*40,run_id="123",model_report_path=self.observed_path,bom_path=self.bom_path,
+                  statement_path=self.statement,signature_path=self.signature,public_key_path=self.public,
+                  key_sha256=self.key_pin,publisher="synthetic-reviewer",model="test:1",
+                  manifest_path=self.manifest,blob_directory=self.blobs)
+        return bind(**{**args,**kwargs})
+
+    def test_supplier_binding_exact_observed_bom_and_signature(self):
+        self.make_evaluation_binding()
+        prior=self.bom_path.read_bytes()
+        result=self.binding()
+        self.assertEqual(result["status"],"SIGNED_ARTIFACT_BOUND_TO_PINNED_EVALUATION")
+        self.assertEqual(result["observed_bom_sha256"],sha(prior))
+        self.assertEqual(result["run_report_sha256"],self.run_pin)
+        self.assertEqual(result["manifest_sha256"],self.value["manifest_sha256"])
+        self.assertEqual(result["verified_layer_count"],2)
+        self.assertEqual(result["signed_training_claim_count"],1)
+        self.assertEqual(result["training_provenance"],"not-independently-verified")
+        self.assertFalse(result["production_acceptance"])
+        self.assertFalse(result["historical_bom_modified"])
+        self.assertEqual(self.bom_path.read_bytes(),prior)
+        self.assertNotIn(str(self.root),json.dumps(result))
+
+    def test_supplier_binding_wrong_run_and_tampered_evidence(self):
+        self.make_evaluation_binding()
+        for kwargs in ({"source":"c"*40},{"workflow":"c"*40},{"run_id":"124"},
+                       {"run_report_sha256":"0"*64},{"key_sha256":"0"*64},{"publisher":"wrong"}):
+            with self.subTest(kwargs=kwargs),self.assertRaises(VerificationError):self.binding(**kwargs)
+        for path in (self.run_path,self.observed_path,self.bom_path):
+            raw=path.read_bytes();path.write_bytes(raw+b" ")
+            with self.subTest(path=path.name),self.assertRaises(VerificationError):self.binding()
+            path.write_bytes(raw)
+
+    def test_supplier_binding_rehashed_wrong_inventory_and_bom_link(self):
+        import copy
+        self.make_evaluation_binding()
+        original=copy.deepcopy(self.observed);bom=copy.deepcopy(self.bom)
+        for mutation in ("layer","layer-type","dataset","manifest","bool-size","bom-link","bom-model","bom-hash"):
+            self.observed=copy.deepcopy(original);self.bom=copy.deepcopy(bom)
+            if mutation=="layer":self.observed["inventory"]["layers"][0]["sha256"]="0"*64
+            elif mutation=="layer-type":self.observed["inventory"]["layers"][0]["media_type"]="other"
+            elif mutation=="dataset":self.observed["inventory"]["evaluation_dataset"]["sha256"]="0"*64
+            elif mutation=="manifest":self.observed["manifest_sha256"]="0"*64
+            elif mutation=="bool-size":self.observed["inventory"]["layers"][0]["size"]=True
+            elif mutation=="bom-link":
+                entry=next(x for x in self.bom["dependencies"] if x["ref"]=="model:test:1")
+                entry["dependsOn"].remove("layer:"+self.digests[0])
+            elif mutation=="bom-model":
+                node=next(x for x in self.bom["components"] if x["bom-ref"]=="model:test:1")
+                next(x for x in node["properties"] if x["name"]=="agentic:manifest-sha256")["value"]="0"*64
+            else:
+                node=next(x for x in self.bom["components"] if x["bom-ref"]=="layer:"+self.digests[0])
+                node["hashes"][0]["content"]="0"*64
+            self.write_evaluation()
+            with self.subTest(mutation=mutation),self.assertRaises(VerificationError):self.binding()
+
+    def test_supplier_binding_validly_signed_different_manifest_is_not_evaluated(self):
+        self.make_evaluation_binding()
+        # Same model and authorized synthetic key, different manifest bytes.
+        # Standalone signature verification passes but exact evaluation join must fail.
+        raw=json.loads(self.manifest.read_bytes());raw["annotations"]={"synthetic":"different"}
+        self.manifest.write_bytes(json.dumps(raw).encode())
+        self.value["manifest_sha256"]=sha(self.manifest.read_bytes());self.sign()
+        self.assertEqual(self.verify()["status"],"VERIFIED_AGAINST_CONFIGURED_KEY")
+        with self.assertRaises(VerificationError):self.binding()
+
+    def test_supplier_binding_missing_signed_dataset_or_model_bytes_denies(self):
+        self.make_evaluation_binding()
+        for digest in self.digests[1:]:
+            path=self.blobs/("sha256-"+digest);original=path.read_bytes();path.write_bytes(b"x"*len(original))
+            with self.assertRaises(VerificationError):self.binding()
+            path.write_bytes(original)

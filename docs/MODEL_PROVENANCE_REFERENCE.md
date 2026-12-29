@@ -83,3 +83,48 @@ paths; live exact-head CI is required for acceptance.
 ## Second third-party byte-identity corroboration (Qwen 0.5B)
 
 On December 28, 2026, the public academic-course mirror `purdue-ie336/qwen2.5-0.5b-instruct-GGUF` exposed a raw LFS pointer at uploader commit `2a8a617dc126c234cb7db6acf9f7e996a2e86be8`. The [revision-pinned pointer](https://huggingface.co/purdue-ie336/qwen2.5-0.5b-instruct-GGUF/raw/2a8a617dc126c234cb7db6acf9f7e996a2e86be8/qwen2.5-0.5b-instruct-Q4_K_M.gguf) identifies SHA-256 `c5396e06af294bd101b30dce59131a76d2b773e76950acc870eda801d3ab0515`, exactly 397807936 bytes. Both values match the observed Ollama inventory in run 51793686909. The uploader describes a mirror of Ollama's quantization, **not a publisher signature**; the publisher's official GGUF files use different quantization/byte identities. The exact pointer is recorded before new CI; `model_lab` rehashes the actual local binary, the observed and consolidated BOM require the exact report, bind the source/digest/commit to only that model and retain unknown training provenance and unverified supplier signature for all three models. The selected Qwen 1.5B remains uncorroborated by an exact independent file pointer. No third-party weights are downloaded from the mirror or substituted. Exact new CI required.
+
+## Exact supplier-to-evaluated-model binding (optional offline intake)
+
+A tag can be reused, and a valid publisher signature on a different artifact
+is not evidence about the tested binary. Before attaching a supplier statement
+to a verified evaluation, independently authenticate the supplier identity and
+key, the selected successful CI run, the exact tested source and workflow SHA,
+and the SHA-256 of its consolidated evaluation-provenance report. Obtain them
+via the approved trusted channel, not from the untrusted supplier packet or a
+checksum supplied only alongside it. Download the observed model report and
+consolidated CycloneDX BOM from that run through the approved artifact channel.
+Do not use a synthetic fixture, a different run or a mutable tag as evidence.
+
+The optional join applies only to the three pinned evaluated model identities.
+It requires the selected model report digest and BOM digest from that exact
+pinned run report, recomputes the local manifest layer descriptors and verifies
+the BOM's exact model-to-manifest/content links. It then verifies the supplier's
+real detached signature and every signed local artifact byte via the existing
+reference verifier. A valid signature on another manifest under the same tag
+is rejected. The historical evaluation BOM is never rewritten. Output is a
+separate redacted binding report, not an amended supplier or training claim.
+
+```sh
+python -m integrations.provenance.supplier_binding \
+  --run-report /private/evaluation-provenance-report.json \
+  --run-report-sha256 "$APPROVED_RUN_REPORT_SHA256" \
+  --source "$AUTHORIZED_TESTED_COMMIT" --workflow-sha "$AUTHORIZED_WORKFLOW_COMMIT" \
+  --run-id "$AUTHORIZED_RUN_ID" --model-report /private/observed-model-report.json \
+  --bom /private/evaluation-provenance.cdx.json \
+  --statement /private/publisher-statement.json --signature /private/publisher-statement.sig \
+  --public-key /trusted/publisher.pem --key-sha256 "$APPROVED_PUBLISHER_SPKI_SHA256" \
+  --publisher "$AUTHORIZED_PUBLISHER" --model "$EVALUATED_MODEL" \
+  --manifest /private/model-manifest.json --blob-directory /private/verified-blobs
+```
+
+Exit 0 means `SIGNED_ARTIFACT_BOUND_TO_PINNED_EVALUATION`, i.e. exact local
+bytes, a valid signature against a configured key and a pinned evaluation
+record matched. It does not authenticate GitHub or the publisher's identity
+itself: both authorities remain explicitly `operator-must-confirm-out-of-band`.
+Signed training-claimed dataset bytes are counted, but upstream training history
+remains `not-independently-verified`; production acceptance is false. Missing
+pins, different source/workflow/run, altered reports/BOM/manifest/layers,
+missing or changed signed blob bytes, invalid signature or model linkage fail
+closed. Actual publisher attestations and training history are still absent.
+Synthetic tests with disposable Ed25519 keys validate this contract only.
