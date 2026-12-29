@@ -55,3 +55,57 @@ Exact-head CI must validate the upgraded pair and coverage. The main-only
 SARIF upload and attestation cannot be proven by PR CI; they remain
 post-reviewed-merge gates. The source Dependabot PRs and alerts are not
 closed or dismissed by this candidate.
+
+## Read-only repository metadata preflight
+
+Run `python -m admin.release_preflight` from the candidate source checkout.
+This diagnostic checks a **privately retained, independently pinned** JSON
+snapshot of authenticated GitHub API responses. It does not contact GitHub,
+modify GitHub state, authorize a merge, attest a package or publish a release.
+
+The exact top-level JSON keys are `schema_version` (integer 1), `repository`
+(owner/name), `pr` (GET pulls/NUMBER), `ruleset` (GET rulesets/ID), `main_ref`
+(GET git/ref/heads/main), `candidate_run` (GET actions/runs/ID),
+`candidate_jobs` (GET actions/runs/ID/jobs), `candidate_checks`
+(GET commits/HEAD/check-runs, filter=latest), `reviews` (GET pulls/NUMBER/reviews
+array), `reviews_complete` (boolean), `main_run` and `main_jobs` (the push
+workflow run and jobs for the actual reviewed merge commit, or null).
+Collect all pages, preserve the API fields and total counts, and confirm review
+pagination is complete before setting the boolean. Do not combine different
+attempts, use a PR's provisional merge commit, or substitute a scheduled run.
+Use authenticated read-only retrieval and independently confirm the SHA-256
+pin of the complete snapshot; do not commit the raw snapshot, credentials or
+private reviewer data. This is a local file contract, not a trusted capture
+facility or an authentication protocol.
+
+```bash
+python -m admin.release_preflight \
+  --snapshot /private/release-snapshot.json --snapshot-sha256 "$SNAPSHOT_SHA256" \
+  --repository ldeeloy-cyber/agentic-sec-gate --pr-number 27 \
+  --head "$CANDIDATE_SHA" --candidate-base "$TESTED_BASE_SHA" \
+  --workflow-id "$WORKFLOW_ID" --ruleset-id "$RULESET_ID" \
+  --candidate-run-id "$CANDIDATE_RUN_ID"
+```
+
+Supply `--authorized-reviewer-id` only for a separately confirmed, authorized
+independent human reviewer, repeating for multiple authorized reviewers. Never
+derive authorization from the review list itself. No configured IDs means no
+approval is counted. The diagnostic matches latest decisive reviews to the
+exact candidate SHA, excludes the author and bots, fails on unresolved change
+requests, checks 11 GitHub Actions app-bound checks from the exact PR suite,
+requires all 16 applicable candidate jobs, and requires the separate CodeQL
+summary to succeed (successful Analyze jobs or a zero internal-scanner result
+are not a substitute). It also validates the active no-bypass main ruleset,
+reviewed merge on the actual main ref, and the exact main push workflow,
+including SARIF and package attestation jobs. A main-only job skipped in a
+PR must never count as validated main evidence.
+
+Exit 3 = `BLOCKED` with explicit checks; exit 2 = invalid input or digest;
+exit 0 = repository **metadata** preflight only. All outputs retain
+`production_acceptance=false`, `release_acceptance=false` and
+`publication_authorized=false`. Independently confirm reviewer authority,
+review-thread/alert state through GitHub, authenticate main artifacts and
+cryptographically verify the package attestation, and complete all external
+adversarial, SIEM/WORM, HA and supplier acceptance requirements. The output
+cannot establish that a signer or reviewer is independent, that a real pilot
+occurred, or that the supplied metadata is authentic. No criteria are waived.
