@@ -67,6 +67,9 @@ authority. Never commit the private files.
    validate exact checksum, version and retention readback, prove version
    deletion/shortening refusal. Explicit bounded compliance retention
    requires operator approval; cannot be shortened even by root.
+   Native writes require exactly one explicit `--days` value. Use the
+   approved duration and keep the same profile for verification and recovery.
+   Stop if the pending deadline exceeds the configured window.
    Retain only until approved time; inventory retained versions and
    schedule cleanup after expiry. Do not delete an existing bucket.
    [Object Lock semantics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html).

@@ -25,6 +25,7 @@ AWS_ACCOUNT = re.compile(r"[0-9]{12}")
 AWS_REGION = re.compile(r"[a-z]{2}-[a-z]+-[1-9][0-9]?")
 AWS_ROLE = re.compile(r"[A-Za-z0-9_+=,.@-]{1,64}")
 AWS_ASSUMED_ROLE = re.compile(r"arn:aws:sts::([0-9]{12}):assumed-role/([A-Za-z0-9_+=,.@-]{1,64})/([A-Za-z0-9_+=,.@-]{2,64})")
+_UNSET_DAYS = object()
 MAX_BATCH = 100
 MAX_OBJECT = MAX_BODY + 4096
 FIELDS = ("batch_id", "first_seq", "last_seq", "event_count", "sha256")
@@ -118,7 +119,7 @@ def s3_client(endpoint, ca, credentials, region="us-east-1"):
 
 
 class Archive:
-    def __init__(self, endpoint, tenant, ca, credential_file, days=30, *, aws_region=None, aws_account=None,
+    def __init__(self, endpoint, tenant, ca, credential_file, days=_UNSET_DAYS, *, aws_region=None, aws_account=None,
                  aws_session_role=None):
         p = urlsplit(endpoint)
         require(p.scheme == "https" and p.hostname and p.port is not None
@@ -135,6 +136,8 @@ class Archive:
             require(not (p.hostname == "amazonaws.com" or p.hostname.endswith(".amazonaws.com")
                          or p.hostname == "amazonaws.com.cn" or p.hostname.endswith(".amazonaws.com.cn")),
                     "Native AWS S3 requires explicit regional and account binding")
+        if days is _UNSET_DAYS and not native:
+            days = 30
         require(type(days) is int and 1 <= days <= 3650, "Invalid retention days")
         ca = Path(ca)
         require(ca.is_file() and not ca.is_symlink() and 0 < ca.stat().st_size <= 131072,
@@ -183,9 +186,11 @@ class Archive:
                 "Object versioning/lock not enabled")
 
     def put(self, key, raw, until):
-        from botocore.exceptions import ClientError
         self.check_bucket()
-        require(until > time(), "Pending retention expired; operator intervention required")
+        now = int(time())
+        require(type(until) is int and now < until <= now + self.days * 86400,
+                "Pending retention expired or exceeds configured duration")
+        from botocore.exceptions import ClientError
         args = {**self.bucket_args(), "Key":key}
         try:
             result = self.client.put_object(
@@ -374,7 +379,7 @@ def main(argv=None):
     auth.add_argument("--credential-file")
     auth.add_argument("--aws-session-role",help="Verify a temporary SDK session against this exact AWS role name")
     p.add_argument("--state")
-    p.add_argument("--days",type=int,default=30)
+    p.add_argument("--days",type=int,action="append",help="Explicit COMPLIANCE retention days for native AWS writes")
     p.add_argument("--aws-region")
     p.add_argument("--aws-account")
     p.add_argument("--limit",type=int)
@@ -388,8 +393,14 @@ def main(argv=None):
         p.error("--state is required for delivery or batch verification")
     if a.verify_batch is not None and a.limit is not None:
         p.error("--verify-batch must not specify --limit")
+    if a.days is not None and len(a.days) != 1:
+        p.error("Specify --days only once")
+    native = a.aws_region is not None or a.aws_account is not None
+    if native and not a.check_target and a.verify_batch is None and a.days is None:
+        p.error("Native AWS delivery requires explicit --days for COMPLIANCE retention")
+    days = a.days[0] if a.days else 30
     try:
-        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,
+        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,days,aws_region=a.aws_region,
                     aws_account=a.aws_account,aws_session_role=a.aws_session_role)
         if a.check_target:
             result=target_preflight(c,a.exporter)

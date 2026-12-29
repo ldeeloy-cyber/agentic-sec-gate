@@ -132,6 +132,44 @@ class AWSArchiveProfileTests(unittest.TestCase):
                 "--credential-file",str(self.cred),"--aws-account",ACCOUNT,"--aws-region",REGION,
                 "--days","1"]
 
+    def test_aws_delivery_requires_single_explicit_retention_before_auth(self):
+        for args in (self.cli_args(), self.sdk_cli_args()):
+            for bad in (args[:-2], args+["--days","30"]):
+                with self.subTest(source=args[8],count=len(bad)), redirect_stderr(StringIO()), \
+                     patch("integrations.wazuh.archive_delivery.Archive") as archive, \
+                     patch("integrations.wazuh.archive_delivery.ArchiveDelivery") as ledger, \
+                     self.assertRaises(SystemExit) as stopped:
+                    main(bad+["--state",str(self.root)])
+                self.assertEqual(stopped.exception.code,2)
+                archive.assert_not_called()
+                ledger.assert_not_called()
+
+    def test_aws_constructor_rejects_implicit_retention(self):
+        with self.assertRaises(IntakeError):
+            Archive(ENDPOINT,"alpha",self.ca,self.cred,aws_region=REGION,aws_account=ACCOUNT)
+        self.factory.assert_not_called()
+
+    def test_retention_window_denies_overlong_pending_write(self):
+        client=self.profile()
+        with patch.object(client,"check_bucket"),patch("integrations.wazuh.archive_delivery.time",return_value=1000):
+            for until in (1000, 1001.5, 87401):
+                with self.subTest(until=until),self.assertRaises(IntakeError):
+                    client.put("key",b"test",until)
+        client.client.put_object.assert_not_called()
+
+    def test_explicit_delivery_passes_selected_days(self):
+        with patch("integrations.wazuh.archive_delivery.ArchiveDelivery") as ledger, redirect_stdout(StringIO()):
+            ledger.return_value.deliver.return_value={}
+            self.assertEqual(main(self.cli_args()+["--state",str(self.root)]),0)
+            self.assertEqual(ledger.return_value.deliver.call_args.args[0].days,1)
+
+    def test_metadata_without_days_does_not_deliver(self):
+        with patch("integrations.wazuh.archive_delivery.target_preflight",return_value={}), \
+             patch("integrations.wazuh.archive_delivery.ArchiveDelivery") as ledger,redirect_stdout(StringIO()):
+            self.assertEqual(main(self.cli_args()[:-2]+["--check-target"]),0)
+            ledger.assert_not_called()
+        self.factory.return_value.put_object.assert_not_called()
+
     def test_target_preflight_cli_no_store_no_object_operations(self):
         client=self.factory.return_value
         args={"Bucket":bucket_name("alpha",ACCOUNT),"ExpectedBucketOwner":ACCOUNT}

@@ -337,6 +337,14 @@ For real externally administered deployments, collect separate authorized remote
 
 ## Native AWS S3 pilot profile (candidate, not deployed)
 
+**Migration:** Native AWS delivery now requires one explicit `--days` value.
+The Python constructor also requires explicit days for AWS. The compatible
+profile retains its 30-day default. Read-only CLI checks remain available.
+Use the original duration for existing batches because it binds the target
+identity. An expired or overlong pending deadline blocks PUT. Investigate
+clock skew and the saved intent before retrying. Never reset a cursor to
+work around this check. Existing retention extensions remain readable.
+
 An explicitly selected native AWS profile permits short-lived, externally
 provisioned STS credentials rather than persistent access keys. Provide both
 `--aws-region` and `--aws-account` (the independently confirmed 12-digit
