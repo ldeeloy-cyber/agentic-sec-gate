@@ -1,0 +1,63 @@
+name: AWS Free Plan compute pilot
+'on':
+  push:
+    branches: ['release/v3.1-integrated-candidate']
+    paths: ['.github/aws-compute-pilot.request']
+permissions: {}
+concurrency:
+  group: agentic-compute-disposable-pilot
+  cancel-in-progress: false
+jobs:
+  metadata:
+    if: >-
+      github.repository == 'ldeeloy-cyber/agentic-sec-gate' &&
+      github.repository_id == '1475556431' &&
+      github.repository_owner_id == '362321820' &&
+      github.ref == 'refs/heads/release/v3.1-integrated-candidate' &&
+      github.event.deleted == false && github.event.forced == false
+    environment: aws-free-pilot-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /admin/aws_compute_preflight.py
+            /.github/aws-compute-pilot.request
+      - name: Validate pinned preflight inputs
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test ! -L .github/aws-compute-pilot.request
+          test ! -L admin/aws_compute_preflight.py
+          grep -qx 'preflight-only' .github/aws-compute-pilot.request
+          sha256sum --check --status <<'PINS'
+          cbe2cd0902e86e70158b63aa2041ec0657574ae72e692edb47d3543c7816ade6  admin/aws_compute_preflight.py
+          PINS
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateComputeProvision
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: compute-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Recheck real Free Plan, AMI, quota and two-AZ eligibility
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: python3 -I -B admin/aws_compute_preflight.py
