@@ -64,3 +64,55 @@ This offline command only changes the membership row; it rejects unknown report 
 | Red team and release | Exact-commit CI, independent real model holdout and adversarial/architecture review, prior RC5 stable release approved; no bypass. |
 
 Fail pilot acceptance if unauthorized execution or cross-tenant access occurs, or if any critical control fails closed incorrectly. Collect evidence on the tested SHA, topology and actual integration versions; do not inherit earlier lab results as production evidence.
+
+## Optional AWS Free plan discovery (no provisioning)
+
+The AWS Free plan is not the same as an AWS Skill Builder or Academy
+sandbox. Use the isolated, operator-authorized account in an existing
+authenticated CloudShell or trusted AWS CLI session. Do not create or
+transfer access keys, use the root user for automation, upgrade to a Paid
+plan, or provision resources based on this discovery.
+
+From the exact reviewed candidate checkout:
+
+```sh
+python3 -m admin.aws_trial_preflight --region us-east-2
+```
+
+The standard commercial-region example is Ohio. The probe first checks `sts get-caller-identity` and refuses to continue unless it identifies a temporary assumed-role session. It then performs
+`freetier get-account-plan-state` in `us-east-1`, then only if the plan is
+FREE/ACTIVE with positive unexpired USD credits, requests EC2 standard
+availability zone, free-tier-eligible instance-type and type-offering
+metadata. These are read-only operations. Grant only the corresponding
+read actions (`sts:GetCallerIdentity`, `freetier:GetAccountPlanState`, `ec2:DescribeAvailabilityZones`,
+`ec2:DescribeInstanceTypes`, `ec2:DescribeInstanceTypeOfferings`) to an
+existing approved session. IAM permissions for the operator's session
+itself are separately managed. No root or static access keys are needed.
+
+The result omits account identity, credentials, raw provider errors and
+individual zone IDs. Exit 0 (`TRIAL_METADATA_CHECK_PASSED`) means suitable
+instance-type metadata is offered in at least two available standard zones;
+exit 3 is a valid metadata blocker; exit 2 is malformed/unavailable
+metadata or access failure. No capacity, actual account-specific entitlement,
+cost, model/runtime sizing, fault-domain independence or external evidence
+is verified by this check. A positive credit balance is not a spend
+authorization. Consult the actual plan/eligible services and get separate
+operator approval of the estimated cost, resource/retention limits,
+teardown and narrowly scoped write permissions before provisioning anything.
+Keep the output private. Do not commit account or billing data.
+
+For a manual initial check directly in the AWS console's CloudShell (`>_`), first sign in using an approved temporary assumed-role session, not root:
+
+```sh
+aws freetier get-account-plan-state --region us-east-1 \
+  --query '{plan:accountPlanType,status:accountPlanStatus,credits:accountPlanRemainingCredits.amount,currency:accountPlanRemainingCredits.unit,expires:accountPlanExpirationDate}' \
+  --output json --no-cli-pager
+```
+
+Only after a valid positive Free plan result, the operator may check
+available standard zone metadata in the chosen lab region. Never infer
+independent observed hosts, successful remote SIEM/WORM retention, or
+production qualification from metadata. This tool has synthetic unit tests;
+it does not create EC2 instances, S3 buckets, SIEM destinations or lab IAM
+roles. Actual approved pilot observation and independent evidence are still
+required by the acceptance gates above.
