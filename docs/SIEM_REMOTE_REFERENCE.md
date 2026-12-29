@@ -334,3 +334,95 @@ for the Ollama models/evaluator packages. The binaries remain unsupported
 historical synthetic-only artifacts.
 
 For real externally administered deployments, collect separate authorized remote control records and measured retention/reconciliation results under the [signed pilot evidence admission contract](PILOT_EVIDENCE_ADMISSION.md#siemworm-controls). Successful offline admission is not an independent pilot sign-off.
+
+## Native AWS S3 pilot profile (candidate, not deployed)
+
+An explicitly selected native AWS profile permits short-lived, externally
+provisioned STS credentials rather than persistent access keys. Provide both
+`--aws-region` and `--aws-account` (the independently confirmed 12-digit
+**bucket owner** account ID). The only permitted native origin is the exact
+standard commercial-partition regional endpoint
+`https://s3.REGION.amazonaws.com:443`; no S3 website, custom origin, China,
+GovCloud, global endpoint, or access-point mode is claimed. Native AWS
+origins cannot silently fall back to the historical S3-compatible profile.
+The trusted credential file is a private JSON object with exactly
+`access_key`, `secret_key`, and `session_token`; obtain all three via an
+approved short-lived IAM role session, store only within the approved
+operator secret boundary, and renew externally before expiry. The adapter
+does not create roles, call STS, read ambient credentials, or provision buckets.
+It rejects incomplete profiles before creating a client. The historical
+two-field compatible-mode contract and target identities remain unchanged.
+
+A native tenant bucket is named
+`agentic-archive-ACCOUNT-<first 32 hex characters of SHA-256(tenant)>`.
+Use an independently approved tenant, region and bucket owner; verify the
+name is available **in your own account**, never use a conflicting third-party
+bucket or rename the target silently. Exact region, origin, owner, bucket,
+CA digest and requested retention days are part of the target identity.
+Every S3 API call includes `ExpectedBucketOwner`. Before writing or reading,
+the adapter checks the bucket's configured region, versioning and Object Lock.
+It uses the scoped GetBucketLocation operation rather than requiring broad
+ListBucket access for HeadBucket; AWS recommends HeadBucket for general
+region discovery, while this pilot uses a known region and explicit bucket
+policy. AWS documents [expected owner](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html),
+[regional endpoints](https://docs.aws.amazon.com/general/latest/gr/s3.html),
+and [GetBucketLocation](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketLocation.html).
+A wrong owner/region, expired credential, authorization error or unverified
+retention must stop delivery; no automatic redirect to another configured
+target, account fallback, or cursor migration is permitted.
+
+Example **only after sponsor approval and actual account/region verification**:
+
+```sh
+python -m integrations.wazuh.archive_delivery \
+  --state /private/intake --endpoint "https://s3.$APPROVED_REGION.amazonaws.com:443" \
+  --tenant "$APPROVED_TENANT" --exporter "$APPROVED_EXPORTER" \
+  --aws-region "$APPROVED_REGION" --aws-account "$APPROVED_BUCKET_OWNER" \
+  --ca /trusted/approved-aws-tls-ca.pem --credential-file /private/writer-session.json \
+  --days "$APPROVED_RETENTION_DAYS"
+```
+
+All detached export, check and recovery commands accept the same AWS region
+and account flags; use a separately authorized read-only role and the
+original target identity. Credentials may rotate without changing the target;
+changing account, region, CA, bucket or retention profile yields a new
+target, never an old receipt. No raw session credential is written to output
+or ledger. The CA file is independently configured and protected by the
+operator. The explicit account check is a server-side request condition,
+not proof of organization-level authorization.
+
+Provision a dedicated, versioned general-purpose Object Lock bucket per
+tenant with public access blocked, encryption and approved retention.
+For both roles, scope only `s3:GetBucketLocation`,
+`s3:GetBucketVersioning`, and `s3:GetBucketObjectLockConfiguration` to
+the exact approved bucket. For the writer, scope `s3:PutObject`,
+`s3:PutObjectRetention` (needed for explicit retain-until), `s3:GetObject`
+(lost-ACK current-version HEAD), `s3:GetObjectVersion` and
+`s3:GetObjectRetention` to the approved exporter object prefix.
+For the separate reader use only `s3:GetObjectVersion` and
+`s3:GetObjectRetention` on that prefix plus the scoped bucket checks.
+Do not grant delete, bypass governance retention, cross-tenant access,
+bucket admin or policy changes. A policy allowing PutObjectRetention
+does not itself enforce the min/max allowed retention or COMPLIANCE mode;
+the independently governed bucket policy and explicit service-side negative
+tests are required. If using SSE-KMS, separately authorize the minimal
+appropriate KMS operations and key policy. Do not write customer data,
+create paid resources, or claim a free-tier entitlement.
+
+The minimum CLI retention is one day and COMPLIANCE object versions cannot
+normally be deleted before their expiry, even by administrators. Confirm
+cost, service entitlement, retention, account lifecycle, cleanup after
+expiry and export of redacted independently retained receipts **before**
+writing even a disposable test object. Training sandboxes may forbid these
+operations, expire early or limit administrative permissions. Do not bypass
+sandbox policies or reuse AWS credentials outside their authorized scope.
+Prefer a sponsor-approved dedicated trial account and a separate independent
+reviewer, not a guided lab that disallows project deployment.
+
+The additional pinned SDK contract runs offline using Stubber with
+synthetic credentials; it verifies request shapes, exact owner pins, regional
+configuration, conditional create, lost-ACK HEAD, exact-version read-back
+and Object Lock requests. These are not actual AWS responses. The existing
+MinIO lab remains a separate historical synthetic single-host test. An
+authorized AWS pilot still needs all actual controls and signed independent
+evidence in [PILOT_EVIDENCE_ADMISSION.md](PILOT_EVIDENCE_ADMISSION.md).

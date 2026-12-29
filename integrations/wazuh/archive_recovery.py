@@ -10,7 +10,7 @@ import sys
 from time import time
 
 from integrations.wazuh.archive_delivery import (
-    Archive, ArchiveDelivery, MAX_BATCH, MAX_OBJECT, bucket_name, object_key,
+    Archive, ArchiveDelivery, MAX_BATCH, MAX_OBJECT, object_key,
     receipt_digest, version_id,
 )
 from integrations.wazuh.delivery import digest, encode_rows, publish, read_copy
@@ -50,7 +50,7 @@ def parse_receipt(raw, expected_sha256, client, exporter):
             and type(receipt["schema_version"]) is int and receipt["schema_version"]==1,
             "Invalid recovery receipt")
     target,tenant,exporter=ArchiveDelivery.scope(client,exporter)
-    require(sha(receipt["target"])==target and receipt["bucket"]==bucket_name(tenant)==client.bucket,
+    require(sha(receipt["target"])==target and receipt["bucket"]==client.bucket,
             "Recovery target mismatch")
     check_manifest(receipt["batch"],tenant,exporter)
     version_id(receipt["version_id"])
@@ -135,6 +135,8 @@ def main(argv=None):
         for name in ("endpoint","tenant","exporter","ca","credential-file"):
             command.add_argument("--"+name,required=True)
         command.add_argument("--days",type=int,default=30)
+        command.add_argument("--aws-region")
+        command.add_argument("--aws-account")
     for command in (export,restore):
         command.add_argument("--output",required=True)
     export.add_argument("--state",required=True)
@@ -145,7 +147,7 @@ def main(argv=None):
     audit.add_argument("--min-remaining-seconds",type=int,default=0)
     a=p.parse_args(argv)
     try:
-        client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days)
+        client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,aws_account=a.aws_account)
         report=(export_receipt(ArchiveDelivery(a.state),client,a.exporter,a.batch_id,a.output)
                 if a.command=="export-receipt" else recover(client,a.exporter,a.receipt,a.receipt_sha256,
                     getattr(a,"output",None),getattr(a,"min_remaining_seconds",0)))

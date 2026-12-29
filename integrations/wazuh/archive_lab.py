@@ -246,6 +246,66 @@ def run(root, server, mc, checks):
               min_remaining_seconds=86401)) and projection.read_bytes()==b"unexpected")
 
 
+def aws_profile_sdk_contract():
+    """Exercise the pinned SDK's request shapes offline; never connect to AWS."""
+    from io import BytesIO
+    from botocore.stub import Stubber
+    from botocore.response import StreamingBody
+    import base64
+    import hashlib
+
+    account="123456789012"
+    region="sa-east-1"
+    endpoint="https://s3.sa-east-1.amazonaws.com:443"
+    with tempfile.TemporaryDirectory(prefix="agentic-aws-contract-") as tmp:
+        root=Path(tmp)
+        ca=root/"ca.pem"; ca.write_bytes(b"offline test only")
+        auth=root/"session.json"
+        auth.write_bytes(canonical({"access_key":"synthetic-access","secret_key":"synthetic-secret",
+                                    "session_token":"synthetic-token"}))
+        auth.chmod(0o600)
+        profile=Archive(endpoint,"alpha",ca,auth,1,aws_region=region,aws_account=account)
+        need(profile.client.meta.region_name==region and profile.client.meta.endpoint_url==endpoint,
+             "Native AWS SDK endpoint/region mismatch")
+        credentials=profile.client._request_signer._credentials.get_frozen_credentials()
+        need(credentials.token=="synthetic-token","Native AWS temporary credential missing")
+        bucket={"Bucket":profile.bucket,"ExpectedBucketOwner":account}
+        key="exporters/synthetic/batch.json"
+        raw=b'{"synthetic":true}'
+        until=int(time())+3600
+        version={**bucket,"Key":key,"VersionId":"v1"}
+        request={**bucket,"Key":key,"Body":raw,"ContentType":"application/json",
+                 "ContentMD5":base64.b64encode(hashlib.md5(raw,usedforsecurity=False).digest()).decode("ascii"),
+                 "Metadata":{"sha256":digest(raw)},"IfNoneMatch":"*",
+                 "ObjectLockMode":"COMPLIANCE","ObjectLockRetainUntilDate":utc(until)}
+        def bucket_checks(stub):
+            stub.add_response("get_bucket_location",{"LocationConstraint":region},bucket)
+            stub.add_response("get_bucket_versioning",{"Status":"Enabled"},bucket)
+            stub.add_response("get_object_lock_configuration",
+                              {"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}},bucket)
+        def verified_read(stub):
+            bucket_checks(stub)
+            stub.add_response("get_object",{"VersionId":"v1","ContentLength":len(raw),
+                "Body":StreamingBody(BytesIO(raw),len(raw)),"Metadata":{"sha256":digest(raw)}},version)
+            stub.add_response("get_object_retention",{"Retention":{"Mode":"COMPLIANCE",
+                "RetainUntilDate":utc(until)}},version)
+        # Use the actual pinned botocore schema, including every owner pin,
+        # conditional create, exact version and ambiguous retry HEAD.
+        with Stubber(profile.client) as stub:
+            bucket_checks(stub)
+            stub.add_response("put_object",{"VersionId":"v1"},request)
+            verified_read(stub)
+            need(profile.put(key,raw,until)["version_id"]=="v1","AWS create/read-back contract")
+            bucket_checks(stub)
+            stub.add_client_error("put_object",service_error_code="PreconditionFailed",
+                                  http_status_code=412,expected_params=request)
+            stub.add_response("head_object",{"VersionId":"v1"},{**bucket,"Key":key})
+            verified_read(stub)
+            need(profile.put(key,raw,until)["version_id"]=="v1","AWS lost-ACK contract")
+            stub.assert_no_pending_responses()
+    print("AWS regional STS/expected-owner SDK contract verified offline (no AWS calls).",file=sys.stderr)
+
+
 def signature_valid(tool, binary, signature):
     """Use the exact Minisign format and historical key in the supplier Dockerfile."""
     result=subprocess.run([str(tool),"-Vqm",str(binary),"-x",str(signature),
@@ -276,6 +336,7 @@ def main():
         need(not signature_valid(tool,a.server.resolve(),a.mc_signature.resolve()),
              "cross_artifact_signature_denied")
         checks.append("cross_artifact_signature_denied")
+        aws_profile_sdk_contract()
         with tempfile.TemporaryDirectory(prefix="agentic-worm-") as tmp:
             run(Path(tmp),a.server.resolve(),a.mc.resolve(),checks)
         need(tuple(checks)==CHECKS,"Missing archive scenarios")

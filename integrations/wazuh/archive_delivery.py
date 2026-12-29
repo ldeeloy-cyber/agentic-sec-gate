@@ -21,13 +21,19 @@ from integrations.wazuh.remote_ingest import (
     Store, IntakeError, MAX_BODY, MAX_STORED, HEX64, canonical, decode, label, require,
 )
 
+AWS_ACCOUNT = re.compile(r"[0-9]{12}")
+AWS_REGION = re.compile(r"[a-z]{2}-[a-z]+-[1-9][0-9]?")
 MAX_BATCH = 100
 MAX_OBJECT = MAX_BODY + 4096
 FIELDS = ("batch_id", "first_seq", "last_seq", "event_count", "sha256")
 
 
-def bucket_name(tenant):
-    return "agentic-archive-" + digest(label(tenant).encode("ascii"))[:32]
+def bucket_name(tenant, aws_account=None):
+    suffix = digest(label(tenant).encode("ascii"))[:32]
+    if aws_account is None:
+        return "agentic-archive-" + suffix
+    require(type(aws_account) is str and AWS_ACCOUNT.fullmatch(aws_account), "Invalid AWS account")
+    return "agentic-archive-" + aws_account + "-" + suffix
 
 
 def object_key(exporter, batch_id):
@@ -45,12 +51,13 @@ def version_id(value):
     return value
 
 
-def s3_client(endpoint, ca, credentials):
+def s3_client(endpoint, ca, credentials, region="us-east-1"):
     from botocore.session import Session
     from botocore.config import Config
     return Session().create_client(
-        "s3", region_name="us-east-1", endpoint_url=endpoint, verify=str(ca),
+        "s3", region_name=region, endpoint_url=endpoint, verify=str(ca),
         aws_access_key_id=credentials["access_key"], aws_secret_access_key=credentials["secret_key"],
+        aws_session_token=credentials.get("session_token"),
         config=Config(signature_version="s3v4", s3={"addressing_style":"path"},
                       connect_timeout=3, read_timeout=5, proxies={},
                       retries={"total_max_attempts":1, "mode":"standard"},
@@ -59,29 +66,62 @@ def s3_client(endpoint, ca, credentials):
 
 
 class Archive:
-    def __init__(self, endpoint, tenant, ca, credential_file, days=30):
+    def __init__(self, endpoint, tenant, ca, credential_file, days=30, *, aws_region=None, aws_account=None):
         p = urlsplit(endpoint)
         require(p.scheme == "https" and p.hostname and p.port is not None
                 and p.username is None and p.password is None and p.path in ("", "/")
                 and not p.query and not p.fragment and endpoint.isascii()
                 and all(33 <= ord(c) <= 126 for c in endpoint), "Configured HTTPS origin required")
+        native = aws_region is not None or aws_account is not None
+        if native:
+            require(type(aws_region) is str and AWS_REGION.fullmatch(aws_region)
+                    and type(aws_account) is str and AWS_ACCOUNT.fullmatch(aws_account)
+                    and endpoint.rstrip("/") == "https://s3." + aws_region + ".amazonaws.com:443",
+                    "Exact regional AWS S3 endpoint and expected account required")
+        else:
+            require(not (p.hostname == "amazonaws.com" or p.hostname.endswith(".amazonaws.com")
+                         or p.hostname == "amazonaws.com.cn" or p.hostname.endswith(".amazonaws.com.cn")),
+                    "Native AWS S3 requires explicit regional and account binding")
         require(type(days) is int and 1 <= days <= 3650, "Invalid retention days")
         ca = Path(ca)
         require(ca.is_file() and not ca.is_symlink() and 0 < ca.stat().st_size <= 131072,
                 "Invalid archive CA")
         auth = decode(read_copy(credential_file))
-        require(type(auth) is dict and set(auth) == {"access_key","secret_key"}
-                and all(type(v) is str and 3 <= len(v) <= 256
-                        and all(33 <= ord(c) <= 126 for c in v) for v in auth.values()),
+        required = {"access_key","secret_key","session_token"} if native else {"access_key","secret_key"}
+        require(type(auth) is dict and set(auth) == required
+                and all(type(v) is str and 3 <= len(v) <= (16384 if k == "session_token" else 256)
+                        and all(33 <= ord(c) <= 126 for c in v) for k,v in auth.items()),
                 "Invalid archive credential")
-        self.tenant, self.bucket, self.days = label(tenant), bucket_name(tenant), days
-        self.target = digest(canonical({"origin":endpoint.rstrip("/"), "bucket":self.bucket,
-                                        "ca_sha256":digest(ca.read_bytes()), "days":days}))
-        self.client = s3_client(endpoint.rstrip("/"), ca, auth)
+        self.aws_account, self.aws_region = aws_account, aws_region
+        self.tenant, self.bucket, self.days = label(tenant), bucket_name(tenant,aws_account), days
+        identity = {"origin":endpoint.rstrip("/"),"bucket":self.bucket,
+                    "ca_sha256":digest(ca.read_bytes()),"days":days}
+        if native:
+            # A native account/region never shares a historical S3-compatible cursor.
+            identity.update(aws_region=aws_region,aws_account=aws_account)
+        self.target = digest(canonical(identity))
+        self.client = s3_client(endpoint.rstrip("/"), ca, auth, aws_region or "us-east-1")
+
+    def bucket_args(self):
+        args = {"Bucket":self.bucket}
+        account = getattr(self,"aws_account",None)
+        if account is not None:
+            args["ExpectedBucketOwner"] = account
+        return args
 
     def check_bucket(self):
-        v = self.client.get_bucket_versioning(Bucket=self.bucket)
-        lock = self.client.get_object_lock_configuration(Bucket=self.bucket).get("ObjectLockConfiguration", {})
+        args = self.bucket_args()
+        region = getattr(self,"aws_region",None)
+        if region is not None:
+            # Explicit scoped GetBucketLocation avoids requiring ListBucket.
+            observed = self.client.get_bucket_location(**args).get("LocationConstraint")
+            if observed is None:
+                observed = "us-east-1"
+            elif observed == "EU":
+                observed = "eu-west-1"
+            require(observed == region, "Unexpected AWS bucket region")
+        v = self.client.get_bucket_versioning(**args)
+        lock = self.client.get_object_lock_configuration(**args).get("ObjectLockConfiguration", {})
         require(v.get("Status") == "Enabled" and lock.get("ObjectLockEnabled") == "Enabled",
                 "Object versioning/lock not enabled")
 
@@ -89,7 +129,7 @@ class Archive:
         from botocore.exceptions import ClientError
         self.check_bucket()
         require(until > time(), "Pending retention expired; operator intervention required")
-        args = {"Bucket":self.bucket, "Key":key}
+        args = {**self.bucket_args(), "Key":key}
         try:
             result = self.client.put_object(
                 **args, Body=raw, ContentType="application/json",
@@ -109,7 +149,7 @@ class Archive:
         require(type(object_sha256) is str and HEX64.fullmatch(object_sha256)
                 and type(until) is int and 0 < until <= 253402300799, "Invalid archive expectation")
         self.check_bucket()
-        args = {"Bucket":self.bucket,"Key":key,"VersionId":version_id(version)}
+        args = {**self.bucket_args(),"Key":key,"VersionId":version_id(version)}
         result = self.client.get_object(**args)
         with result["Body"] as body:
             observed = body.read(MAX_OBJECT + 1)
@@ -159,7 +199,7 @@ class ArchiveDelivery:
     @staticmethod
     def scope(client, exporter):
         require(type(client.target) is str and HEX64.fullmatch(client.target)
-                and client.bucket == bucket_name(client.tenant) and type(client.days) is int
+                and client.bucket == bucket_name(client.tenant,getattr(client,"aws_account",None)) and type(client.days) is int
                 and 1 <= client.days <= 3650, "Invalid archive scope")
         return client.target, label(client.tenant), label(exporter)
 
@@ -259,11 +299,13 @@ def main():
     for name in ("state","endpoint","tenant","exporter","ca","credential-file"):
         p.add_argument("--"+name,required=True)
     p.add_argument("--days",type=int,default=30)
+    p.add_argument("--aws-region")
+    p.add_argument("--aws-account")
     p.add_argument("--limit",type=int,default=MAX_BATCH)
     p.add_argument("--verify-batch")
     a = p.parse_args()
     try:
-        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days)
+        c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,aws_account=a.aws_account)
         ledger = ArchiveDelivery(a.state)
         result = ledger.verify(c,a.exporter,a.verify_batch) if a.verify_batch else ledger.deliver(c,a.exporter,a.limit)
         print(json.dumps(result,sort_keys=True))
