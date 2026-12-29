@@ -179,7 +179,8 @@ class EnterpriseDashboardTests(unittest.TestCase):
                 def log_message(self,*args): pass
                 def do_POST(self):
                     observed.append((self.path,self.headers.get("Authorization"),
-                                     parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())))
+                                     parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()),
+                                     self.connection.version()))
                     if self.path == "/redirect":
                         self.send_response(307)
                         self.send_header("Location","/introspect")
@@ -197,6 +198,8 @@ class EnterpriseDashboardTests(unittest.TestCase):
             with ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
                 issuer = f"https://127.0.0.1:{server.server_port}"
                 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_2
+                self.assertEqual(tls.minimum_version,ssl.TLSVersion.TLSv1_2)
                 tls.load_cert_chain(cert,key)
                 server.socket = tls.wrap_socket(server.socket,server_side=True)
                 thread=threading.Thread(target=server.serve_forever,daemon=True)
@@ -212,6 +215,7 @@ class EnterpriseDashboardTests(unittest.TestCase):
                     self.assertIsNone(auth("/redirect").authenticate(TOKEN))
                     self.assertIsNone(auth("/duplicate").authenticate(TOKEN))
                     self.assertEqual([row[0] for row in observed],["/introspect","/redirect","/duplicate"])
+                    self.assertTrue(all(row[3] in ("TLSv1.2","TLSv1.3") for row in observed))
                 finally:
                     server.shutdown()
                     thread.join(timeout=3)
