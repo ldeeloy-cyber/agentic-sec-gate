@@ -17,7 +17,7 @@ from time import monotonic, sleep, time
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, object_key, s3_client, utc
+from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, object_key, s3_client, target_preflight, utc
 from integrations.wazuh.delivery import digest
 from integrations.wazuh.archive_recovery import export_receipt, recover
 from integrations.wazuh.indexer_lab import certificates
@@ -292,6 +292,10 @@ def aws_profile_sdk_contract():
         # Use the actual pinned botocore schema, including every owner pin,
         # conditional create, exact version and ambiguous retry HEAD.
         with Stubber(profile.client) as stub:
+            bucket_checks(stub)
+            report=target_preflight(profile,"worker")
+            need(report["status"]=="ARCHIVE_TARGET_METADATA_VERIFIED" and not report["write_authorization_verified"],
+                 "AWS read-only metadata preflight contract")
             bucket_checks(stub)
             stub.add_response("put_object",{"VersionId":"v1"},request)
             verified_read(stub)

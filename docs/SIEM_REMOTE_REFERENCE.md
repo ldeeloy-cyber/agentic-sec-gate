@@ -426,3 +426,38 @@ and Object Lock requests. These are not actual AWS responses. The existing
 MinIO lab remains a separate historical synthetic single-host test. An
 authorized AWS pilot still needs all actual controls and signed independent
 evidence in [PILOT_EVIDENCE_ADMISSION.md](PILOT_EVIDENCE_ADMISSION.md).
+
+### First authorized target check without archive writes
+
+Before delivering anything to an existing approved bucket, confirm the trial
+plan/credit status, permission to make read requests, approved region,
+tenant/exporter, retention profile and cleanup policy. The source-tree CLI
+can now check bucket metadata without an intake directory or archive ledger:
+
+```sh
+python -m integrations.wazuh.archive_delivery --check-target \
+  --endpoint "https://s3.$APPROVED_REGION.amazonaws.com:443" \
+  --tenant "$APPROVED_TENANT" --exporter "$APPROVED_EXPORTER" \
+  --aws-region "$APPROVED_REGION" --aws-account "$APPROVED_BUCKET_OWNER" \
+  --ca /trusted/approved-aws-tls-ca.pem --credential-file /private/reader-session.json \
+  --days "$APPROVED_RETENTION_DAYS"
+```
+
+The native AWS profile makes only the three read-only bucket metadata calls
+(GetBucketLocation, GetBucketVersioning, GetObjectLockConfiguration) with the
+expected owner condition. No object write/read, retention mutation, local
+SQLite directory or cursor is touched. The compatible profile performs the
+two applicable bucket metadata checks. Use a narrowly authorized reader
+session and protect its credential file; these API requests still consume
+service usage and require separate account authorization. An access denied,
+region mismatch, versioning suspension or missing Object Lock returns exit 2
+without a success report. Passing returns `ARCHIVE_TARGET_METADATA_VERIFIED`
+and the target digest; it does not prove write authorization, individual
+version retention, budget, remote pilot or production acceptance. A separate
+approved actual write/read-back/restore and independent review remain
+mandatory. No free-plan eligibility or eventual cost is inferred.
+
+`--check-target` rejects a state or limit flag, and is mutually exclusive
+with `--verify-batch`; regular archive delivery/verification requires state.
+A verify request cannot include a batch limit or silently become a delivery
+even when an empty batch ID is supplied.

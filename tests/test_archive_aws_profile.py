@@ -1,5 +1,6 @@
 """Offline synthetic AWS-specific archive configuration and request contracts."""
-from io import BytesIO
+from contextlib import redirect_stderr, redirect_stdout
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -7,7 +8,7 @@ from time import time
 import unittest
 from unittest.mock import Mock, patch
 
-from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, digest, utc
+from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, digest, main, utc
 from integrations.wazuh.remote_ingest import IntakeError, canonical
 
 ACCOUNT="123456789012"  # Synthetic account identifier; no live AWS operations.
@@ -122,6 +123,63 @@ class AWSArchiveProfileTests(unittest.TestCase):
                 c.client.get_bucket_versioning.return_value={"Status":"Enabled"}
                 c.client.get_object_lock_configuration.return_value={"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}}
                 c.check_bucket()
+
+    def cli_args(self):
+        return ["--endpoint",ENDPOINT,"--tenant","alpha","--exporter","worker","--ca",str(self.ca),
+                "--credential-file",str(self.cred),"--aws-account",ACCOUNT,"--aws-region",REGION,
+                "--days","1"]
+
+    def test_target_preflight_cli_no_store_no_object_operations(self):
+        client=self.factory.return_value
+        args={"Bucket":bucket_name("alpha",ACCOUNT),"ExpectedBucketOwner":ACCOUNT}
+        client.get_bucket_location.return_value={"LocationConstraint":REGION}
+        client.get_bucket_versioning.return_value={"Status":"Enabled"}
+        client.get_object_lock_configuration.return_value={"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}}
+        with patch("integrations.wazuh.archive_delivery.Store") as store, redirect_stdout(StringIO()) as out:
+            self.assertEqual(main(self.cli_args()+["--check-target"]),0)
+        store.assert_not_called()
+        client.get_bucket_location.assert_called_once_with(**args)
+        client.get_bucket_versioning.assert_called_once_with(**args)
+        client.get_object_lock_configuration.assert_called_once_with(**args)
+        for name in ("put_object","get_object","get_object_retention","head_object","delete_object"):
+            getattr(client,name).assert_not_called()
+        report=json.loads(out.getvalue())
+        self.assertEqual(report["status"],"ARCHIVE_TARGET_METADATA_VERIFIED")
+        self.assertIs(report["expected_aws_owner_and_region_checked"],True)
+        for key in ("write_authorization_verified","object_retention_verified","budget_verified",
+                    "remote_pilot_accepted","production_acceptance"):
+            self.assertIs(report[key],False)
+        self.assertNotIn(self.auth["session_token"],out.getvalue())
+
+    def test_target_preflight_rejects_ambiguous_write_intent_or_missing_state(self):
+        for args in (["--check-target","--state",str(self.root)],
+                     ["--check-target","--limit","1"],
+                     ["--check-target","--verify-batch","a"*64],
+                     ["--state",str(self.root),"--verify-batch","a"*64,"--limit","1"],[]):
+            with self.subTest(args=args):
+                self.factory.reset_mock()
+                with redirect_stderr(StringIO()),self.assertRaises(SystemExit) as context:
+                    main(self.cli_args()+args)
+                self.assertEqual(context.exception.code,2)
+                self.factory.assert_not_called()
+
+    def test_empty_verify_batch_never_falls_through_to_delivery(self):
+        with patch("integrations.wazuh.archive_delivery.ArchiveDelivery") as ledger, redirect_stderr(StringIO()):
+            ledger.return_value.verify.side_effect=IntakeError("Invalid batch ID")
+            self.assertEqual(main(self.cli_args()+["--state",str(self.root),"--verify-batch",""]),2)
+        ledger.return_value.verify.assert_called_once()
+        ledger.return_value.deliver.assert_not_called()
+
+    def test_target_preflight_failure_has_no_success_or_storage_side_effect(self):
+        client=self.factory.return_value
+        client.get_bucket_location.side_effect=IntakeError("synthetic private remote error")
+        with patch("integrations.wazuh.archive_delivery.Store") as store, redirect_stdout(StringIO()) as out, \
+                redirect_stderr(StringIO()) as err:
+            self.assertEqual(main(self.cli_args()+["--check-target"]),2)
+        store.assert_not_called()
+        self.assertEqual(out.getvalue(),"")
+        self.assertNotIn("synthetic private remote error",err.getvalue())
+        client.put_object.assert_not_called()
 
 
 if __name__=="__main__":

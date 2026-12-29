@@ -294,24 +294,51 @@ class ArchiveDelivery:
                 "target":client.target,"bucket":client.bucket}
 
 
-def main():
+def target_preflight(client, exporter):
+    # Explicit read-only calls, no Store or ArchiveDelivery construction and
+    # no attempt to infer write authorization from bucket metadata.
+    ArchiveDelivery.scope(client,exporter)
+    client.check_bucket()
+    native = getattr(client,"aws_account",None) is not None
+    return {"status":"ARCHIVE_TARGET_METADATA_VERIFIED","scope":"read-only-target-metadata",
+            "target":client.target,"native_aws_profile":native,
+            "bucket_versioning_enabled":True,"object_lock_enabled":True,
+            "expected_aws_owner_and_region_checked":native,
+            "write_authorization_verified":False,"object_retention_verified":False,
+            "budget_verified":False,"remote_pilot_accepted":False,"production_acceptance":False}
+
+
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("state","endpoint","tenant","exporter","ca","credential-file"):
+    for name in ("endpoint","tenant","exporter","ca","credential-file"):
         p.add_argument("--"+name,required=True)
+    p.add_argument("--state")
     p.add_argument("--days",type=int,default=30)
     p.add_argument("--aws-region")
     p.add_argument("--aws-account")
-    p.add_argument("--limit",type=int,default=MAX_BATCH)
-    p.add_argument("--verify-batch")
-    a = p.parse_args()
+    p.add_argument("--limit",type=int)
+    action=p.add_mutually_exclusive_group()
+    action.add_argument("--verify-batch")
+    action.add_argument("--check-target",action="store_true",help="Read-only bucket metadata check, without local state")
+    a = p.parse_args(argv)
+    if a.check_target and (a.state is not None or a.limit is not None):
+        p.error("--check-target must not specify --state or --limit")
+    if not a.check_target and not a.state:
+        p.error("--state is required for delivery or batch verification")
+    if a.verify_batch is not None and a.limit is not None:
+        p.error("--verify-batch must not specify --limit")
     try:
         c = Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,aws_account=a.aws_account)
-        ledger = ArchiveDelivery(a.state)
-        result = ledger.verify(c,a.exporter,a.verify_batch) if a.verify_batch else ledger.deliver(c,a.exporter,a.limit)
+        if a.check_target:
+            result=target_preflight(c,a.exporter)
+        else:
+            ledger=ArchiveDelivery(a.state)
+            result=(ledger.verify(c,a.exporter,a.verify_batch) if a.verify_batch is not None
+                    else ledger.deliver(c,a.exporter,MAX_BATCH if a.limit is None else a.limit))
         print(json.dumps(result,sort_keys=True))
         return 0
     except Exception:  # CLI never prints storage credentials or remote error payloads.
-        print("Archive delivery/verification failed; no unverified cursor advancement.",file=sys.stderr)
+        print("Archive operation failed; no unverified cursor advancement.",file=sys.stderr)
         return 2
 
 
