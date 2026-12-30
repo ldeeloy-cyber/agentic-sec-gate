@@ -29,8 +29,10 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /admin/aws_compute_preflight.py
+            /admin/aws_compute_lifecycle.py
             /.github/aws-compute-pilot.request
-      - name: Validate pinned preflight inputs
+      - name: Validate pinned read-only inputs
+        id: request
         env:
           ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
         shell: bash
@@ -40,24 +42,50 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           test ! -L .github/aws-compute-pilot.request
           test ! -L admin/aws_compute_preflight.py
-          grep -qx 'preflight-only' .github/aws-compute-pilot.request
+          test ! -L admin/aws_compute_lifecycle.py
+          case "$(cat .github/aws-compute-pilot.request)" in
+            preflight-only)
+              echo 'role=AgenticSecGateComputeProvision' >> "$GITHUB_OUTPUT"
+              echo 'prefix=compute' >> "$GITHUB_OUTPUT"
+              echo 'mode=preflight-only' >> "$GITHUB_OUTPUT"
+              ;;
+            inventory-only)
+              echo 'role=AgenticSecGateComputeCleanup' >> "$GITHUB_OUTPUT"
+              echo 'prefix=compute-cleanup' >> "$GITHUB_OUTPUT"
+              echo 'mode=inventory-only' >> "$GITHUB_OUTPUT"
+              ;;
+            *) exit 1 ;;
+          esac
           sha256sum --check --status <<'PINS'
           cbe2cd0902e86e70158b63aa2041ec0657574ae72e692edb47d3543c7816ade6  admin/aws_compute_preflight.py
+          9428f6bbbd556b391b52df6ce8d2b8703b8720261877e33c70e0fde63980f65c  admin/aws_compute_lifecycle.py
           PINS
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateComputeProvision
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/${{ steps.request.outputs.role }}
           allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
           aws-region: us-east-2
           audience: sts.amazonaws.com
-          role-session-name: compute-${{ github.run_id }}-${{ github.run_attempt }}
+          role-session-name: ${{ steps.request.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
           role-duration-seconds: 900
           mask-aws-account-id: true
           unset-current-credentials: true
           output-credentials: false
           disable-retry: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":["sts:GetCallerIdentity","freetier:GetAccountPlanState"],"Resource":"*"},
+            {"Effect":"Allow","Action":["ec2:DescribeAvailabilityZones","ec2:DescribeImages","ec2:DescribeInstanceTypes","ec2:DescribeInstanceTypeOfferings","ec2:DescribeInstances","ec2:DescribeInstanceStatus","ec2:DescribeVpcs","ec2:DescribeSubnets","ec2:DescribeSecurityGroups","ec2:DescribeRouteTables","ec2:DescribeInternetGateways","ec2:DescribeVolumes","ec2:DescribeNetworkInterfaces","ec2:DescribeAddresses","servicequotas:GetServiceQuota","ssm:DescribeInstanceInformation","ssm:GetParameter"],"Resource":"*","Condition":{"StringEquals":{"aws:RequestedRegion":"us-east-2"}}}]}
+
       - name: Recheck real Free Plan, AMI, quota and two-AZ eligibility
+        if: steps.request.outputs.mode == 'preflight-only'
         env:
           ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
           AWS_EC2_METADATA_DISABLED: 'true'
         run: python3 -I -B admin/aws_compute_preflight.py
+      - name: Independently inventory tagged EC2 resources with cleanup identity
+        if: steps.request.outputs.mode == 'inventory-only'
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: python3 -B -m admin.aws_compute_lifecycle
