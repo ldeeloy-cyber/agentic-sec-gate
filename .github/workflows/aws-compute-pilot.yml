@@ -17,7 +17,7 @@ jobs:
       github.event.deleted == false && github.event.forced == false
     environment: aws-free-pilot-preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write
@@ -30,6 +30,7 @@ jobs:
           sparse-checkout: |
             /admin/aws_compute_preflight.py
             /admin/aws_compute_lifecycle.py
+            /admin/aws_compute_smoke.py
             /.github/aws-compute-pilot.request
       - name: Validate pinned read-only inputs
         id: request
@@ -43,6 +44,7 @@ jobs:
           test ! -L .github/aws-compute-pilot.request
           test ! -L admin/aws_compute_preflight.py
           test ! -L admin/aws_compute_lifecycle.py
+          test ! -L admin/aws_compute_smoke.py
           case "$(cat .github/aws-compute-pilot.request)" in
             preflight-only)
               echo 'role=AgenticSecGateComputeProvision' >> "$GITHUB_OUTPUT"
@@ -54,13 +56,22 @@ jobs:
               echo 'prefix=compute-cleanup' >> "$GITHUB_OUTPUT"
               echo 'mode=inventory-only' >> "$GITHUB_OUTPUT"
               ;;
+            smoke-once)
+              [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+              echo 'mode=smoke-once' >> "$GITHUB_OUTPUT"
+              ;;
+            cleanup-only)
+              echo 'mode=cleanup-only' >> "$GITHUB_OUTPUT"
+              ;;
             *) exit 1 ;;
           esac
           sha256sum --check --status <<'PINS'
           cbe2cd0902e86e70158b63aa2041ec0657574ae72e692edb47d3543c7816ade6  admin/aws_compute_preflight.py
           9428f6bbbd556b391b52df6ce8d2b8703b8720261877e33c70e0fde63980f65c  admin/aws_compute_lifecycle.py
+          929e54c33e6c191273b69b88e013e2384a010163ea2039a4e313879e97b5854b  admin/aws_compute_smoke.py
           PINS
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        if: steps.request.outputs.mode == 'preflight-only' || steps.request.outputs.mode == 'inventory-only'
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/${{ steps.request.outputs.role }}
           allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
@@ -89,3 +100,66 @@ jobs:
           ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
           AWS_EC2_METADATA_DISABLED: 'true'
         run: python3 -B -m admin.aws_compute_lifecycle
+      - name: Obtain temporary provision identity
+        id: provision_identity
+        if: steps.request.outputs.mode == 'smoke-once'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateComputeProvision
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: compute-provision-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute bounded provision stage
+        if: steps.request.outputs.mode == 'smoke-once'
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: python3 -B -m admin.aws_compute_smoke provision
+      - name: Obtain temporary operator identity
+        id: operator_identity
+        if: steps.request.outputs.mode == 'smoke-once'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateComputeOperator
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: compute-operator-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute bounded operator stage
+        if: steps.request.outputs.mode == 'smoke-once'
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: python3 -B -m admin.aws_compute_smoke operator
+      - name: Obtain temporary cleanup identity
+        id: cleanup_identity
+        if: always() && (steps.request.outputs.mode == 'smoke-once' || steps.request.outputs.mode == 'cleanup-only')
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateComputeCleanup
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: compute-cleanup-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute bounded cleanup stage
+        if: always() && steps.cleanup_identity.outcome == 'success'
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: python3 -B -m admin.aws_compute_smoke cleanup
