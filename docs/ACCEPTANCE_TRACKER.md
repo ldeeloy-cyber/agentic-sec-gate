@@ -5,7 +5,7 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | Gate | Verified to date | Remaining acceptance evidence |
 |---|---|---|
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
-| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified) | Retention expiry and cleanup verification; separate-host Wazuh manager/indexer, authenticated ingestion and query, replay/outage checks |
+| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed) | Separate-host Wazuh manager/indexer, authenticated ingestion and query, replay/outage checks |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
 | #22 — distributed HA | Same-host guarded PostgreSQL HA lab: 29 checks; real AWS eligibility and quota discovery; protected OIDC preflight passed | Multi-host deployment, replication and fencing/failover/replacement evidence; multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
@@ -25,6 +25,13 @@ Use only active Free Plan credits, no card/paid upgrade; US$10 operational plann
 
 No new core gate is counted solely because a prerequisite is complete. The next possible macro increase depends on real #18 and #22 acceptance evidence, not the number of commits.
 
-## Live smoke and cleanup remediation — 2026-12-30
+## Historical smoke and cleanup remediation — 2026-12-30
 
-Two actual t3.small hosts in distinct Ohio AZs, encrypted gp3 disks, IMDSv2 required, no SG ingress, SSM Online and verified persistent shutdown timers on both hosts. Both instances and their EBS/ENIs are now absent; no EIP allocated. Actual cleanup failed at DisassociateRouteTable (CloudTrail Client.UnauthorizedOperation at 16:58:13 UTC). Residual: one tagged VPC, two tagged subnets, one tagged SG, one tagged custom route table and one tagged IGW; no dynamic routes observed. Correct cleanup sequencing: verify all associations belong to tagged empty pilot subnets, delete subnets, await absence of associations, delete only the verified custom route table; fail closed if unexpected dependency remains. No IAM expansion, no new compute, 39 local tests passed. Protected cleanup-only-v2 execution pending. Macro acceptance remains 19/24; smoke is not PostgreSQL HA or SIEM acceptance.
+Two actual t3.small hosts in distinct Ohio AZs, encrypted gp3 disks, IMDSv2 required, no SG ingress, SSM Online and verified persistent shutdown timers on both hosts. Both instances and their EBS/ENIs are now absent; no EIP allocated. Actual cleanup failed at DisassociateRouteTable (CloudTrail Client.UnauthorizedOperation at 16:58:13 UTC). Residual: one tagged VPC, two tagged subnets, one tagged SG, one tagged custom route table and one tagged IGW; no dynamic routes observed. Correct cleanup sequencing: verify all associations belong to tagged empty pilot subnets, delete subnets, await absence of associations, delete only the verified custom route table; fail closed if unexpected dependency remains. No IAM expansion, no new compute, 39 local tests passed. Protected cleanup-only-v2 subsequently succeeded. Macro acceptance remains 19/24; smoke is not PostgreSQL HA or SIEM acceptance.
+
+## Verified teardown and HA preparation — 2026-12-30
+
+- [Compute cleanup](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52813605031) completed. Independent Ohio DescribeTags found no AgenticSecGatePilot tags and no active regional instances were observed.
+- [WORM cleanup](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52844544126) verified bucket absence after expiry. Independent S3 ListBuckets confirmed absence. This supersedes the scheduled cleanup above.
+- For the initial distributed pair, use admin.aws_ha_pair.initial_pair with the reviewed source SHA, a fresh run token and distinct subnets. It builds requests offline with primary/standby roles and source tags for the placement collector. The smoke workflow remains unchanged. Tags do not prove code execution. Before launch verify actual AZs, role conditions, private peer connectivity, hard termination and budget. The smoke security group has no inbound rules and cannot support direct PostgreSQL replication.
+- External Wazuh ingestion, distributed PostgreSQL and Kubernetes acceptance remain open. Baseline 19/24.

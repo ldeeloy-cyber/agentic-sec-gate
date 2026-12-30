@@ -40,6 +40,41 @@ class PlacementTests(unittest.TestCase):
             return responses[len(self.calls)-1]
         return ha.collect(plan,call=call,now=NOW)
 
+    def test_initial_pair_matches_collector_and_preserves_controls(self):
+        from datetime import timedelta
+        from admin.aws_compute_lifecycle import TAG
+        from admin.aws_ha_pair import initial_pair
+
+        hosts = deepcopy(HOSTS)
+        plan = dict(PLAN, pilot_id=TAG)
+        rows = hosts[0]["hosts"]
+        args = (rows[0]["subnet"], rows[1]["subnet"], "sg-12345678",
+                NOW, NOW + timedelta(minutes=30), "qa-pair-00000001")
+        pair = initial_pair(*args, COMMIT)
+        self.assertEqual(len({s["ClientToken"] for s in pair.values()}), 2)
+        for row, node in zip(rows, plan["nodes"]):
+            spec = pair[node["role"]]
+            self.assertEqual(spec["NetworkInterfaces"][0]["SubnetId"], row["subnet"])
+            self.assertEqual(spec["MetadataOptions"]["HttpTokens"], "required")
+            self.assertEqual(spec["InstanceInitiatedShutdownBehavior"], "terminate")
+            self.assertTrue(spec["BlockDeviceMappings"][0]["Ebs"]["Encrypted"])
+            self.assertIn("agentic-pilot-expire.timer", spec["UserData"])
+            for resource in spec["TagSpecifications"]:
+                tags = {t["Key"]: t["Value"] for t in resource["Tags"]}
+                self.assertEqual(tags["AgenticSecGateRole"], node["role"])
+                self.assertEqual(tags["AgenticSecGateSource"], COMMIT)
+                if resource["ResourceType"] == "instance":
+                    for field in ("pilot", "role", "source"):
+                        row["tag_" + field] = [tags["AgenticSecGate" + field.title()]]
+        self.assertEqual(self.collect(plan=plan, hosts=hosts)["distinct_standard_az_count"], 2)
+        with self.assertRaises(aws.PreflightError):
+            self.collect(plan=dict(plan, source_commit="b"*40), hosts=hosts)
+        for bad in (None, "0"*40, "a"*39, COMMIT+"\n", "g"*40):
+            with self.assertRaises(ValueError):
+                initial_pair(*args, bad)
+        with self.assertRaises(ValueError):
+            initial_pair(args[0], args[0], *args[2:], COMMIT)
+
     def test_reports_two_distinct_provider_zones_without_exposing_identity(self):
         out=self.collect()
         self.assertEqual(out["status"],"DISTINCT_STANDARD_AZS_REPORTED")
