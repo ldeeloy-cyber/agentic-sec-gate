@@ -60,7 +60,7 @@ jobs:
               [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
               echo 'mode=smoke-once' >> "$GITHUB_OUTPUT"
               ;;
-            cleanup-only)
+            cleanup-only|cleanup-only-v2)
               echo 'mode=cleanup-only' >> "$GITHUB_OUTPUT"
               ;;
             *) exit 1 ;;
@@ -68,7 +68,7 @@ jobs:
           sha256sum --check --status <<'PINS'
           cbe2cd0902e86e70158b63aa2041ec0657574ae72e692edb47d3543c7816ade6  admin/aws_compute_preflight.py
           9428f6bbbd556b391b52df6ce8d2b8703b8720261877e33c70e0fde63980f65c  admin/aws_compute_lifecycle.py
-          929e54c33e6c191273b69b88e013e2384a010163ea2039a4e313879e97b5854b  admin/aws_compute_smoke.py
+          3ed67b5ab76d243328cdeb7c7adde65b2d9ca3c72f78ba2b0749bf9c4e2686b7  admin/aws_compute_smoke.py
           PINS
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         if: steps.request.outputs.mode == 'preflight-only' || steps.request.outputs.mode == 'inventory-only'

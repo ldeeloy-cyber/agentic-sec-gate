@@ -135,15 +135,33 @@ def cleanup(call,read,account,run,attempt):
     for v in list_resources(call,'describe-volumes','Volumes'):
         require(v['State']=='available' and not v['Attachments'],'attached volume')
         call('ec2','delete-volume',{'VolumeId':v['VolumeId']})
-    for r in list_resources(call,'describe-route-tables','RouteTables'):
+    # Delete verified empty pilot subnets before custom route tables.
+    # EC2 removes their explicit associations as the subnets disappear.
+    # Do not broaden IAM to work around DisassociateRouteTable denial.
+    subnets=list_resources(call,'describe-subnets','Subnets')
+    routes=list_resources(call,'describe-route-tables','RouteTables')
+    require(all(s['VpcId'] in vh for s in subnets),'subnet outside pilot')
+    subnet_ids={s['SubnetId'] for s in subnets}
+    route_ids={r['RouteTableId'] for r in routes}
+    for r in routes:
         require(r['VpcId'] in vh,'route outside pilot')
+        require(not any(x.get('Origin')=='EnableVgwRoutePropagation' for x in r.get('Routes',[])),'dynamic route outside pilot')
         for a in r.get('Associations',[]):
-            require(not a.get('Main',False),'refuse main route')
-            call('ec2','disassociate-route-table',{'AssociationId':a['RouteTableAssociationId']})
-        call('ec2','delete-route-table',{'RouteTableId':r['RouteTableId']})
-    for s in list_resources(call,'describe-subnets','Subnets'):
-        require(s['VpcId'] in vh,'subnet outside pilot')
+            require(not a.get('Main',False) and a.get('SubnetId') in subnet_ids and not a.get('GatewayId'),
+                    'nonpilot or main route association')
+    for s in subnets:
+        # Also check all ENIs on this subnet, not only tagged ones.
+        interfaces=call('ec2','describe-network-interfaces',{'Filters':[{'Name':'subnet-id','Values':[s['SubnetId']]}]})['NetworkInterfaces']
+        require(not interfaces,'subnet contains network interfaces')
         call('ec2','delete-subnet',{'SubnetId':s['SubnetId']})
+    def routes_ready():
+        current=list_resources(call,'describe-route-tables','RouteTables')
+        require(all(r['VpcId'] in vh and r['RouteTableId'] in route_ids for r in current),'unexpected route table')
+        return all(not r.get('Associations',[]) for r in current)
+    until(routes_ready,'route associations remain after subnet deletion',120)
+    for r in list_resources(call,'describe-route-tables','RouteTables'):
+        require(r['VpcId'] in vh and r['RouteTableId'] in route_ids and not r.get('Associations',[]),'route outside verified scope')
+        call('ec2','delete-route-table',{'RouteTableId':r['RouteTableId']})
     for s in list_resources(call,'describe-security-groups','SecurityGroups'):
         require(s['VpcId'] in vh and s['GroupName']!='default','security group outside pilot')
         call('ec2','delete-security-group',{'GroupId':s['GroupId']})

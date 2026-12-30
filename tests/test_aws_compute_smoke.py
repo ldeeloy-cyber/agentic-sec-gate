@@ -67,6 +67,47 @@ class TestSmoke(unittest.TestCase):
             raise AssertionError(o)
         with patch('admin.aws_compute_smoke.inventory',return_value={'status':'NO_TAGGED_RESIDUE_OBSERVED'}):
             with self.assertRaises(ValueError): cleanup(call,None,ACCOUNT,RUN,ATTEMPT)
+    def test_cleanup_subnets_before_route_table(self):
+        v='vpc-pilot'; sub='subnet-pilot'; route='rtb-pilot'
+        ops=[]; remaining={'subnet':True,'route':True}
+        def call(s,o,p=None):
+            ops.append(o)
+            if o=='get-caller-identity':return {'Arn':arn('cleanup')}
+            if o=='describe-vpcs':return {'Vpcs':[{'VpcId':v,'Tags':TAGS}]}
+            if o=='describe-instances':return {'Reservations':[]}
+            if o=='describe-volumes':return {'Volumes':[]}
+            if o=='describe-network-interfaces':return {'NetworkInterfaces':[]}
+            if o=='describe-subnets':return {'Subnets':[{'VpcId':v,'SubnetId':sub,'Tags':TAGS}] if remaining['subnet'] else []}
+            if o=='describe-route-tables':return {'RouteTables':[{'VpcId':v,'RouteTableId':route,'Tags':TAGS,'Associations':[{'Main':False,'SubnetId':sub}] if remaining['subnet'] else []}] if remaining['route'] else []}
+            if o=='delete-subnet':remaining['subnet']=False;return {}
+            if o=='delete-route-table':
+                self.assertFalse(remaining['subnet']);remaining['route']=False;return {}
+            if o=='describe-security-groups':return {'SecurityGroups':[]}
+            if o=='describe-internet-gateways':return {'InternetGateways':[]}
+            if o=='delete-vpc':return {}
+            raise AssertionError(o)
+        with patch('admin.aws_compute_smoke.inventory',return_value={'status':'NO_TAGGED_RESIDUE_OBSERVED'}):
+            cleanup(call,None,ACCOUNT,RUN,ATTEMPT)
+        self.assertLess(ops.index('delete-subnet'),ops.index('delete-route-table'))
+        self.assertNotIn('disassociate-route-table',ops)
+
+    def test_cleanup_rejects_foreign_association(self):
+        v='vpc-pilot'; ops=[]
+        def call(s,o,p=None):
+            ops.append(o)
+            if o=='get-caller-identity':return {'Arn':arn('cleanup')}
+            if o=='describe-vpcs':return {'Vpcs':[{'VpcId':v,'Tags':TAGS}]}
+            if o=='describe-instances':return {'Reservations':[]}
+            if o=='describe-volumes':return {'Volumes':[]}
+            if o=='describe-network-interfaces':return {'NetworkInterfaces':[]}
+            if o=='describe-subnets':return {'Subnets':[{'VpcId':v,'SubnetId':'subnet-pilot','Tags':TAGS}]}
+            if o=='describe-route-tables':return {'RouteTables':[{'VpcId':v,'RouteTableId':'rtb-pilot','Tags':TAGS,'Associations':[{'Main':False,'SubnetId':'subnet-other'}]}]}
+            raise AssertionError(o)
+        with patch('admin.aws_compute_smoke.inventory',return_value={'status':'TAGGED_RESIDUE_FOUND'}):
+            with self.assertRaises(ValueError):cleanup(call,None,ACCOUNT,RUN,ATTEMPT)
+        self.assertNotIn('delete-subnet',ops)
+        self.assertNotIn('delete-route-table',ops)
+
     def test_cleanup_stops_if_inventory_fails(self):
         ops=[]
         def call(s,o,p=None):
