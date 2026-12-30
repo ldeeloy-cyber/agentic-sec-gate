@@ -6,7 +6,14 @@ import subprocess
 import sys
 import time
 from admin.aws_compute_preflight import REGION, TAG, require, evaluate, cli as read_cli
-from admin.aws_compute_lifecycle import launch_spec, inventory, tagged, verify_pair
+from admin.aws_compute_lifecycle import inventory, tagged
+from admin.aws_ha_pair import initial_pair
+from admin.aws_private_pair import siem_pair, peer_rule
+
+# Source of the IAM-bound pair builders, distinct from the workflow trigger SHA.
+PAIR_SOURCE = '6d8be7c1637d9e7fdab5eb33535ccf2d8a331e60'
+PROVISION_END = datetime(2026, 12, 31, 22, tzinfo=timezone.utc)
+BUILDERS = {'ha': initial_pair, 'siem': siem_pair}
 
 TAG_KEY='AgenticSecGatePilot'
 VPC_CIDR='10.177.0.0/24'
@@ -51,14 +58,19 @@ def until(predicate,label,seconds=180):
         time.sleep(5)
     raise ValueError(label)
 
-def provision(call,read,account,run,attempt,now):
+def provision(call,read,account,run,attempt,now,mode="ha"):
     expected=identity(call,'provision',account,run,attempt)
     evaluate(read,expected,now)
     # Empty tag inventory in all categories, not merely absence of VPC.
     require(inventory(read,expected)['status']=='NO_TAGGED_RESIDUE_OBSERVED','existing pilot residue')
-    verify_pair(['ha-primary','ha-standby'])
+    require(mode in BUILDERS and attempt == '1', 'invalid pair or rerun')
+    require(now + timedelta(minutes=40) <= PROVISION_END, 'insufficient provision window')
     # This one short smoke is bounded by actual 15-minute session and job timeout.
     end=now+timedelta(minutes=35)
+    # Only arm automatic teardown after checking that no prior pilot exists.
+    if call is api:
+        with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output:
+            output.write('cleanup_armed=true\n')
     v=call('ec2','create-vpc',{'CidrBlock':VPC_CIDR,'TagSpecifications':tags('vpc')})['Vpc']['VpcId']
     def vpc_ready():
         rows=call('ec2','describe-vpcs',{'VpcIds':[v]})['Vpcs']
@@ -73,19 +85,24 @@ def provision(call,read,account,run,attempt,now):
     ss=call('ec2','describe-security-groups',{'GroupIds':[sg]})['SecurityGroups']
     require(len(ss)==1 and tagged(ss[0]) and ss[0]['VpcId']==v and ss[0]['IpPermissions']==[],'unexpected inbound rule')
     # No authorize-ingress API is permitted. Public IPv4 is for egress to SSM only.
-    for n,az,cidr in zip(('ha-primary','ha-standby'),AZS,SUBNETS):
+    subnets=[]
+    for az,cidr in zip(AZS,SUBNETS):
         sub=call('ec2','create-subnet',{'VpcId':v,'CidrBlock':cidr,'AvailabilityZone':az,'TagSpecifications':tags('subnet')})['Subnet']['SubnetId']
         def subnet_ready():
             rows=call('ec2','describe-subnets',{'SubnetIds':[sub]})['Subnets']
             return len(rows)==1 and rows[0]['State']=='available' and tagged(rows[0])
         until(subnet_ready,'subnet unavailable',60)
         call('ec2','associate-route-table',{'RouteTableId':rt,'SubnetId':sub})
-        spec=launch_spec(n,sub,sg,now,end,f'compute-{run}-{attempt}-{n}')
+        subnets.append(sub)
+    pair=BUILDERS[mode](*subnets,sg,now,end,f'compute-pair-{run}-{attempt}',PAIR_SOURCE)
+    for spec in pair.values():
         rr=call('ec2','run-instances',spec)['Instances']
         require(len(rr)==1 and tagged(rr[0]),'unexpected launch response')
     print(json.dumps({'status':'TWO_HOSTS_REQUESTED','no_inbound':True,'expires':end.isoformat()}))
 
-def operate(call,account,run,attempt):
+def operate(call,account,run,attempt,mode):
+    require(mode in BUILDERS, 'invalid pair')
+    shape,size=('t3.small',16) if mode=='ha' else ('m7i-flex.large',40)
     identity(call,'operator',account,run,attempt)
     def running():
         hh=[h for h in hosts(call) if h['State']['Name']!='terminated']
@@ -94,13 +111,18 @@ def operate(call,account,run,attempt):
     hh=[h for h in hosts(call) if h['State']['Name']=='running']
     ids=[h['InstanceId'] for h in hh]
     require(len(set(ids))==2 and {h['Placement']['AvailabilityZone'] for h in hh}==set(AZS) and len({h['VpcId'] for h in hh})==1,'fault domain mismatch')
-    require(all(h['InstanceType']=='t3.small' and h.get('PublicIpAddress') for h in hh),'unexpected shape')
+    require(all(h['InstanceType']==shape and h.get('PublicIpAddress') for h in hh),'unexpected shape')
     for h in hh:
         require(len(h['SecurityGroups'])==1 and all(x['Ebs']['DeleteOnTermination'] for x in h['BlockDeviceMappings']),'unsafe disk or SG')
     sg=call('ec2','describe-security-groups',{'GroupIds':list({h['SecurityGroups'][0]['GroupId'] for h in hh})})['SecurityGroups']
     require(len(sg)==1 and tagged(sg[0]) and not sg[0]['IpPermissions'],'inbound security group rule')
     volumes=list_resources(call,'describe-volumes','Volumes')
-    require(len(volumes)==2 and all(v['Encrypted'] and v['VolumeType']=='gp3' and v['Size']==16 for v in volumes),'disk control mismatch')
+    require(len(volumes)==2 and all(v['Encrypted'] and v['VolumeType']=='gp3' and v['Size']==size for v in volumes),'disk control mismatch')
+    interfaces=call('ec2','describe-network-interfaces',{'Filters':[
+        {'Name':'group-id','Values':[sg[0]['GroupId']]}]})['NetworkInterfaces']
+    rule=peer_rule(mode,PAIR_SOURCE,hh,sg[0],interfaces)
+    require({a['InstanceId'] for v in volumes for a in v['Attachments']}==set(ids)
+            and all(len(v['Attachments'])==1 for v in volumes),'unexpected volume attachment')
     def online():
         report=call('ssm','describe-instance-information',{'Filters':[{'Key':'InstanceIds','Values':ids}]})['InstanceInformationList']
         return {i['InstanceId'] for i in report if i['PingStatus']=='Online'}==set(ids)
@@ -116,7 +138,44 @@ def operate(call,account,run,attempt):
         if any(r['Status'] in ('Failed','Cancelled','TimedOut','Cancelling') for r in rows): raise ValueError('SSM check failed')
         return len(rows)==2 and {r['InstanceId'] for r in rows}==set(ids) and all(r['Status']=='Success' for r in rows)
     until(verified,'SSM timer verification incomplete',150)
-    print(json.dumps({'status':'TWO_AZ_SSM_TIMER_VERIFIED','hosts':2,'encrypted_volumes':2,'no_inbound':True,'ha_or_siem_validated':False}))
+    print(json.dumps({'status':'TWO_AZ_SSM_TIMER_VERIFIED','pair':mode,'private_port_planned':rule['IpPermissions'][0]['FromPort'],'hosts':2,'encrypted_volumes':2,'no_inbound':True,'ha_or_siem_validated':False}))
+
+    if mode=='ha':
+        fence_primary(call,hh)
+
+def fence_primary(call,pair):
+    # Only after both timers and the original placement have been verified.
+    current=[h for h in hosts(call) if h['State']['Name']!='terminated']
+    def binding(rows):
+        result={}
+        for h in rows:
+            labels={x['Key']:x['Value'] for x in h['Tags']}
+            require(len(labels)==len(h['Tags']) and labels.get(TAG_KEY)==TAG and
+                    labels.get('AgenticSecGateSource')==PAIR_SOURCE and h['State']['Name']=='running'
+                    and h['InstanceType']=='t3.small','invalid fencing target')
+            result[labels['AgenticSecGateRole']]=(h['InstanceId'],h['VpcId'],h['PrivateIpAddress'])
+        require(len(rows)==2 and set(result)=={'primary','standby'}
+                and result['primary'][0]!=result['standby'][0]
+                and result['primary'][1]==result['standby'][1],'unexpected pair')
+        return result
+    approved=binding(pair)
+    require(binding(current)==approved,'pair changed before fencing')
+    writer=approved['primary'][0]
+    survivor=approved['standby'][0]
+    start=time.monotonic()
+    call('ec2','terminate-instances',{'InstanceIds':[writer]})
+    def fenced():
+        rows=call('ec2','describe-instances',{'InstanceIds':[writer,survivor]})['Reservations']
+        states={h['InstanceId']:h['State']['Name'] for r in rows for h in r['Instances']}
+        require(states.get(survivor)=='running','standby lost during fencing')
+        return states.get(writer)=='terminated'
+    until(fenced,'primary termination not confirmed',210)
+    elapsed=round(time.monotonic()-start,3)
+    report=call('ssm','describe-instance-information',{'Filters':[{'Key':'InstanceIds','Values':[survivor]}]})
+    require(any(i['InstanceId']==survivor and i['PingStatus']=='Online'
+                for i in report['InstanceInformationList']),'standby offline')
+    print(json.dumps({'status':'EC2_PRIMARY_TERMINATED_STANDBY_ONLINE',
+                      'termination_seconds':elapsed,'postgres_failover_verified':False}))
 
 def cleanup(call,read,account,run,attempt):
     expected=identity(call,'cleanup',account,run,attempt)
@@ -180,8 +239,8 @@ if __name__=='__main__':
         phase=sys.argv[1]
         account=os.environ['ACCOUNT']; run=os.environ['GITHUB_RUN_ID']; attempt=os.environ['GITHUB_RUN_ATTEMPT']
         require(account.isascii() and account.isdigit() and len(account)==12 and run.isdigit() and attempt.isdigit(),'bad workflow identity')
-        if phase=='provision':provision(api,read_cli,account,run,attempt,datetime.now(timezone.utc))
-        elif phase=='operator':operate(api,account,run,attempt)
+        if phase=='provision':provision(api,read_cli,account,run,attempt,datetime.now(timezone.utc),os.environ['PAIR_MODE'])
+        elif phase=='operator':operate(api,account,run,attempt,os.environ['PAIR_MODE'])
         elif phase=='cleanup':cleanup(api,read_cli,account,run,attempt)
         else:raise ValueError('unknown phase')
     except Exception as exc:
