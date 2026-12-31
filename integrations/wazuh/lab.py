@@ -190,6 +190,9 @@ def main():
                 for _,fields in remote_alerts))
 
 
+            if os.environ.get("EXPORT_SYNTHETIC_ALERTS")=="1":
+                from integrations.wazuh.relay import export_alerts
+                export_alerts(remote_alerts,expected_by_id)
         finally:
             command(["docker","rm","-f","-v",name],timeout=45)
     print(json.dumps({"status":"PASSED","scope":"Wazuh real JSON rules and live localfile, separate loopback mTLS intake process, durable tenant-scoped event replay ledger and verified incremental file copies, no indexer",

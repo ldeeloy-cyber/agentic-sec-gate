@@ -37,9 +37,12 @@ def main():
             run(b,pg.replay(),'REPLAYED')
             docker('rm','-f','pilot-db-10')
             run(b,pg.promote(),'WRITABLE')
-            print('SINGLE_RUNNER_MTLS_REPLAY_PROMOTION_OK')
+            print('SINGLE_RUNNER_MTLS_REPLAY_PROMOTION_OK',flush=True)
+            from admin.pg_rejoin import rejoin
+            rejoin(run,b,'10.177.0.11',(ca1,ca2))
+            print('SINGLE_RUNNER_FRESH_IDENTITY_SYNC_REJOIN_102_OK',flush=True)
     finally:
-        subprocess.run(['docker','rm','-f','pilot-db-10','pilot-db-70'],check=False)
+        subprocess.run(['docker','rm','-f','pilot-db-10','pilot-db-70','pilot-db-11'],check=False)
         docker('network','rm',net)
 
 

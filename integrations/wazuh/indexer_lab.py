@@ -4,6 +4,7 @@ The manager's localfile correlation and custom indexer projection are separate.
 No production endpoint, credentials, manager alert index, or retention claims.
 """
 import contextlib
+import os
 import json
 from pathlib import Path
 import secrets
@@ -199,6 +200,8 @@ def run(root):
             username="delivery_"+tenant
             password=secrets.token_urlsafe(32)+"aA1!"
             fields={key:{"type":"keyword"} for key in store.export(tenant)[0]}
+            if os.environ.get("PILOT_ALERTS_SHA256"):
+                fields["rule"]={"type":"keyword"}
             admin("PUT","/"+idx,{"settings":{"number_of_shards":1,"number_of_replicas":0},
                                 "mappings":{"dynamic":"strict","properties":fields}})
             admin("PUT","/_plugins/_security/api/roles/"+role,
@@ -310,6 +313,10 @@ def run(root):
         _,observed=alpha.request("GET","/"+alpha.index+"/_doc/"+latest["id"],None,monotonic()+20,(200,))
         check("changed_document_pending_preserved",pending==1 and observed["_source"]==changed)
 
+        if os.environ.get("PILOT_ALERTS_SHA256"):
+            from integrations.wazuh.relay import deliver_alerts
+            count=deliver_alerts(clients,os.environ["PILOT_ALERTS_SHA256"])
+            check("manager_alerts_readback_replay_and_isolation_"+str(count),count>=3)
     return {"status":"PASSED","scope":"real isolated Wazuh Indexer custom projection indexes; not production or immutable retention",
             "image":IMAGE,"checks":checks,"total":len(checks)}
 
