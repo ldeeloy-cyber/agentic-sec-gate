@@ -5,14 +5,14 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | Gate | Verified to date | Remaining acceptance evidence |
 |---|---|---|
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
-| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. CI restored eight alerts from MinIO locked versions and passed an Indexer stop/start drill. | Independent external archive recovery, operational retention alarm, external archive tenant denial and distributed outage acceptance remain open |
+| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. CI restored eight alerts from MinIO locked versions and passed an Indexer stop/start drill. | Two-zone Indexer stop/start passed. Independent external archive recovery, operational retention alarm routing and external archive tenant denial remain open |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
 | #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion, verified write and synchronous rejoin of a fresh read-only replica with rotated identities | Application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
 
 ## Evidence anchors
 
-- [Last verified candidate CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53010042809) for source `f6970546725bf9d16e269d76b91d07411669a56d`; subsequent commits require their own CI.
+- [Last verified candidate CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53048552688) for source `f2279d7e81b536e5715bd275e01dd74a6bb716ff`; subsequent commits require their own CI.
 - [Real WORM run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52610014061); exact retained data and negative test evidence in [PR comment](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/27#issuecomment-8185246119). Retention ends 2026-12-30 20:46:49 UTC; cleanup scheduled for 20:50 UTC, contingent on approval and actual expiry.
 - [AWS quota/eligibility discovery](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/27#issuecomment-8200335694): 5 vCPU quota, eligible AMI and two shapes, no active instances, two nodes maximum at once.
 - [Updated CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52617505953) for `f54fbd5c98ea54c28748c4ef7dadc2d122659f1c`: 16 successes and 2 expected skips. [Live OIDC preflight](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52617499016) passed all steps using Provision; no compute launched.
@@ -95,6 +95,17 @@ Gate #22 remains partial pending application-level failover checks, recovery obj
 
 ### Protected outage attempt and retention monitoring
 
-[Run 53019802746](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53019802746/job/164170007622) stopped before provisioning at 22:00 UTC on December 31. The remaining time was below the required 40 minutes. A separate regional inventory returned no tagged EC2 instances or related network and storage resources. The distributed outage test remains open.
+[Run 53019802746](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53019802746/job/164170007622) stopped before provisioning at 22:00 UTC on December 31. The remaining time was below the required 40 minutes. A separate regional inventory returned no tagged EC2 instances or related network and storage resources. The distributed outage test was pending at that point.
 
 For independent WORM monitoring, use `python -m integrations.wazuh.archive_recovery monitor-retention` with the same read-only arguments as `check-receipt` and an explicit positive `--min-remaining-seconds`. Pin the receipt digest through a separate trusted channel. The monitor checks the exact version and retention without writing a projection. Exit 0 indicates verified retention at or above the minimum. Exit 3 means verified retention below the minimum. Exit 2 indicates unverified state or invalid input. Route both nonzero outcomes to operations and treat a missing run as an alert. No production notification route is configured by this change.
+
+### Two-zone Wazuh Indexer outage passed — 2026-12-31
+
+[Protected AWS job 164265098710](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53048548518/job/164265098710) tested [f2279d7](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/f2279d7e81b536e5715bd275e01dd74a6bb716ff). The job reported success at 23:18:44 UTC for the following drill.
+
+- Manager and Indexer ran on separate disposable EC2 instances in us-east-2a and us-east-2b. Both shutdown timers and encrypted volumes were verified. The only inbound rule allowed TCP 9200 from the Manager private /32.
+- The custom mTLS receiver persisted the synthetic batch, dropped the first acknowledgement and verified the exact retry. Separate SSM outputs for the Manager and Indexer matched on SHA-256 `ef20158e8f998b3264d72ba810a56ca927d6cb408ad26d916c2830fa3eb229c9`.
+- After receipt, the test stopped the Indexer container, required a refused delivery and an unchanged spool, then restarted the container with retained data. It verified that the original alert survived before replay, checked version-1 readback and rejected cross-tenant reads. The EC2 job did not report a batch count or restart duration. Neither value is inferred from CI.
+- Cleanup reported no tagged residue at 23:19:44 UTC. An independent Ohio inventory returned two terminated instances and zero tagged volumes, interfaces, addresses, subnets, VPCs, route tables, security groups and internet gateways.
+
+This test covers an Indexer process outage after network handoff. Loss of the receiver host or disk and independent S3 recovery are outside this result. The [30-check WORM lab](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53045305386/job/164254362714) verified both retention signals in MinIO. External alarm delivery remains unverified. Gate #18 stays partial.
