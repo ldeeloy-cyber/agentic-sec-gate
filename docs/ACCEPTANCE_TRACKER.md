@@ -5,7 +5,7 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | Gate | Verified to date | Remaining acceptance evidence |
 |---|---|---|
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
-| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. | Independent archive recovery, retention alarm, archive tenant-denial and outage acceptance remain open |
+| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. CI restored eight alerts from MinIO locked versions and passed an Indexer stop/start drill. | Independent external archive recovery, operational retention alarm, external archive tenant denial and distributed outage acceptance remain open |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
 | #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion, verified write and synchronous rejoin of a fresh read-only replica with rotated identities | Application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
@@ -85,3 +85,10 @@ For ha-rejoin-v2-once, the operator must check both timer confirmations for the 
 - Cleanup reported no tagged residue at 18:01:39 UTC. A separate EC2 inventory found three terminated records and zero tagged volumes, interfaces, addresses, subnets, VPCs, route tables, security groups and internet gateways.
 
 Gate #22 remains partial pending application-level failover checks, recovery objectives and multi-host Kubernetes acceptance.
+
+## Wazuh alert recovery after Indexer outage — 2026-12-31
+
+- [Initial outage job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53019172902/job/164168368452) on 6f89235 stopped the single Wazuh Indexer container and confirmed a refused connection with the spool intact. Stop to readiness took 13.028 s. An alert stored before shutdown was present at version 1 before replay.
+- [Archive and outage job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53019339331/job/164168954368) on 12a4a6d used a synthetic batch from a separate Manager job. The disposable TLS MinIO lab split the batch by tenant under COMPLIANCE locks, removed the downloaded input, rejected both cross-tenant version reads and rebuilt all eight alerts from the pinned versions with tenant readers. The restored bytes matched the Manager SHA-256. The retention floor was checked locally.
+- The restored batch passed the stop/start drill (12.519 s from stop request to readiness), exact per-ID readback, duplicate replay at version 1 and cross-tenant denial. These timings exclude replay. CI used a single Indexer and retained its data directory. The job kept version references in memory and used the original alert artifact digest. It does not prove independent disaster recovery, a production alarm or AWS archive restoration.
+- The protected siem-outage-once request tests the Indexer outage on the two-zone mTLS pilot. It does not run MinIO or provision an S3 archive. Gate #18 remains partial.

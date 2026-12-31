@@ -26,7 +26,7 @@ jobs:
           if grep -Eqx 'ha-(pair|rejoin-v2)-once' .github/aws-compute-pilot.request; then
             echo 'pair=ha' >> "$GITHUB_OUTPUT"
             python3 -B -m admin.pg_pair_rehearsal
-          elif grep -qx 'siem-pair-once' .github/aws-compute-pilot.request; then
+          elif grep -qx 'siem-outage-once' .github/aws-compute-pilot.request; then
             echo 'pair=siem' >> "$GITHUB_OUTPUT"
             python3 -B -m unittest discover -s tests -p test_siem_pair.py
             python3 -B -m admin.aws_siem_pair
@@ -91,7 +91,7 @@ jobs:
           2699eb3c493b10155738504927e00799174286f7d8a05f3071efccdcd90a2f3c  admin/aws_ha_pair.py
           f1a054137d0c18cbd8dec845389968f2273454f537dc56ac88be8c9d120186ed  admin/aws_private_pair.py
           03ef7dd760a67d33ca46409a6f47f96eaa5683d048bc4046f019a500d2847001  admin/aws_pg_pair.py
-          32d82c82c2d6a999c1dadaa29f7faf3ad857fe7ffb3fc27540049119b0433a66  admin/aws_siem_pair.py
+          e8faa8199e528e49424f5483acc3331fed1b6c7ff2cea369480207313244906a  admin/aws_siem_pair.py
           d6f3e5e27d0e6adf579ee1afdce4f4651710ac6eb16a5a84c2375a7a027b6457  integrations/wazuh/pair_transport.py
           6c424b20c3cc0fdd8f3e18020ded604787ff7929f6ab43725b1aa2eca5aa4979  admin/pg_rejoin.py
           b2fb65292e5b5b130bf805d63f63c6ee145ce1dd92854848164631e9d7835cae  admin/aws_rejoin.py
@@ -107,7 +107,7 @@ jobs:
               echo 'prefix=compute-cleanup' >> "$GITHUB_OUTPUT"
               echo 'mode=inventory-only' >> "$GITHUB_OUTPUT"
               ;;
-            ha-pair-once|siem-pair-once|ha-rejoin-v2-once)
+            ha-pair-once|siem-outage-once|ha-rejoin-v2-once)
               [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
               if grep -qx 'ha-rejoin-v2-once' .github/aws-compute-pilot.request; then
                 echo 'rejoin=true' >> "$GITHUB_OUTPUT"

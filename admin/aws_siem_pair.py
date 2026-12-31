@@ -4,7 +4,7 @@ from admin.aws_compute_preflight import require
 from admin.aws_pg_pair import public_ca, receive, address
 from pathlib import Path
 
-SOURCE="06a4a25fb1c9854700c20a6f7727b62d316c6b30"
+SOURCE="6f8923542d180be952f8da20011c926082b84f07"
 FILES={
     'gate_core.py': 'e40ef7e2427e19224999e6cffdb598f5746ac8064dd6967ab0791e4336f3f442',
     'governance.py': '6e5775e66d995f358a0d5a9cb9a55230b68a13e89fc8971dc9c12c356f23b608',
@@ -16,7 +16,7 @@ FILES={
     'audit_export.py': '7728f84116534e2e94b3b55687f4950ecb8dfcebeb8bc72c18fba2c4731a5bb2',
     'integrations/wazuh/delivery.py': '2e38105a0781a792ce119ab9b19405fd223c641f8493d15922b115e7dd52fb22',
     'integrations/wazuh/indexer_delivery.py': 'ec81c02cfd5ecc9fdc06b58596b37d410e477d9ab40827504cf55d4713734522',
-    'integrations/wazuh/indexer_lab.py': '3dbd15d0e1b4a6c3b4f714b01e85626395da9348dbe77c12b4f966381c08771b',
+    'integrations/wazuh/indexer_lab.py': '7773deb0483319e8cdd41b63ced514534127092ca358df8f1311eb2c3cb291f3',
     'integrations/wazuh/remote_ingest.py': 'dfdcc0e2f05c34f8197609b50ed4843c25bd1432f2e15f7765d9a018703c9926',
     'integrations/wazuh/remote_lab.py': '1bc6a4abc0982b886cadcfe93dc07eff67d7f1fcb721f0047bc88d36d1631765',
     'integrations/wazuh/relay.py': '3291168bd12d3c18d5830cb8631191d9867c9027fb8daddae673fe5722bb1d4e',
@@ -76,7 +76,7 @@ openssl x509 -in tls/peer.crt -noout -checkend 900 >/dev/null
 digest=$(python3.11 -m integrations.wazuh.pair_transport indexer {server} {client})
 test "$digest" = "$(sha256sum pilot-alerts.json | cut -d' ' -f1)"
 PILOT_ALERTS_SHA256="$digest" python3.11 integrations/wazuh/indexer_lab.py > indexer.json 2>indexer.err
-python3.11 -c 'import json; d=json.load(open("indexer.json")); assert d["status"]=="PASSED" and any(k.startswith("manager_alerts_readback_replay_and_isolation_") for k in d["checks"])'
+python3.11 -c 'import json; d=json.load(open("indexer.json")); assert d["status"]=="PASSED" and all(k in d["checks"] for k in ("offline_batch_preserved","pre_outage_alert_survived","indexer_stop_restart_replay")) and any(k.startswith("manager_alerts_readback_replay_and_isolation_") for k in d["checks"])'
 echo INDEXER_OK=$digest
 """
     return base+f"""EXPORT_SYNTHETIC_ALERTS=1 python3.11 integrations/wazuh/lab.py > manager.json 2>manager.err
@@ -127,7 +127,7 @@ def exercise(call,until,hosts,rule):
     require(match is not None,'manager digest')
     out=receive(call,wait,i,two,'indexer readback')
     require('INDEXER_OK='+match[1] in out.splitlines(),'delivery mismatch')
-    print('TWO_HOST_WAZUH_MTLS_LOST_ACK_REPLAY_READBACK_ISOLATION_VERIFIED')
+    print('TWO_HOST_WAZUH_MTLS_LOST_ACK_INDEXER_OUTAGE_RESTART_REPLAY_READBACK_ISOLATION_VERIFIED')
 
 
 if __name__=='__main__':
