@@ -16,7 +16,7 @@ class PostgresHALabTests(unittest.TestCase):
         for inspect,denied in (("true",True),("false",False)):
             with self.subTest(inspect=inspect,denied=denied),patch.object(ha,"command",side_effect=["",inspect]) as cmd:
                 with self.assertRaisesRegex(GateError,"old_writer_stopped"):
-                    ha.fence_and_promote("old","new",lambda:denied,lambda:True,checked)
+                    ha.fence_and_promote("old","new",lambda:denied,lambda:True,checked,lambda:self.fail("unsafe dispatch"))
                 self.assertEqual(len(cmd.call_args_list),2)
                 self.assertEqual(cmd.call_args_list[-1].args[0][1],"inspect")
 
@@ -26,8 +26,9 @@ class PostgresHALabTests(unittest.TestCase):
             def checked(label,ok):
                 self.assertTrue(ok)
                 checks.append(label)
-            ha.fence_and_promote("old","new",lambda:True,lambda:True,checked)
-            self.assertEqual(checks,["old_writer_stopped"])
+            ha.fence_and_promote("old","new",lambda:True,lambda:True,checked,
+                                 lambda:checks.append(("gap",cmd.call_count)))
+            self.assertEqual(checks,["old_writer_stopped",("gap",2)])
             self.assertEqual([c.args[0][1] for c in cmd.call_args_list],["kill","inspect","exec"])
             self.assertIn("promote",cmd.call_args_list[-1].args[0])
 

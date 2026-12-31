@@ -7,6 +7,7 @@ or live intake database is modified; recovery publishes a private JSONL file.
 import argparse
 import json
 import sys
+import socket
 from time import time
 
 from integrations.wazuh.archive_delivery import (
@@ -138,6 +139,28 @@ def monitor_retention(client, exporter, receipt_file, expected_sha256, minimum):
         "remaining_seconds":remaining,"minimum_seconds":minimum}
 
 
+def emit_monitor(args,client):
+    try:
+        if client is None:
+            raise ValueError("unavailable")
+        code,signal=monitor_retention(client,args.exporter,args.receipt,args.receipt_sha256,
+                                      args.min_remaining_seconds)
+    except Exception:
+        code,signal=2,{"status":"WORM_RETENTION_UNVERIFIED"}
+    if code and args.alert_socket is not None:
+        try:
+            require(args.alert_socket.startswith("/"),"Absolute collector path required")
+            with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
+                sock.settimeout(2)
+                payload=canonical(signal)
+                require(sock.sendto(payload,args.alert_socket)==len(payload),"Short alert")
+        except Exception:
+            signal["forwarding"]="FAILED"
+            code=4
+    print(json.dumps(signal,sort_keys=True))
+    return code
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     commands=p.add_subparsers(dest="command",required=True)
@@ -145,6 +168,7 @@ def main(argv=None):
     restore=commands.add_parser("recover")
     audit=commands.add_parser("check-receipt")
     monitor=commands.add_parser("monitor-retention")
+    monitor.add_argument("--alert-socket",help="Absolute path to a local Unix datagram collector")
     monitor.add_argument("--min-remaining-seconds",type=int,required=True)
     for command in (export,restore,audit,monitor):
         for name in ("endpoint","tenant","exporter","ca"):
@@ -168,9 +192,7 @@ def main(argv=None):
         client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,
                        aws_account=a.aws_account,aws_session_role=a.aws_session_role)
         if a.command=="monitor-retention":
-            code,signal=monitor_retention(client,a.exporter,a.receipt,a.receipt_sha256,a.min_remaining_seconds)
-            print(json.dumps(signal,sort_keys=True))
-            return code
+            return emit_monitor(a,client)
         report=(export_receipt(ArchiveDelivery(a.state),client,a.exporter,a.batch_id,a.output)
                 if a.command=="export-receipt" else recover(client,a.exporter,a.receipt,a.receipt_sha256,
                     getattr(a,"output",None),getattr(a,"min_remaining_seconds",0)))
@@ -178,8 +200,7 @@ def main(argv=None):
         return 0
     except Exception:
         if a.command=="monitor-retention":
-            print(json.dumps({"status":"WORM_RETENTION_UNVERIFIED"}))
-            return 2
+            return emit_monitor(a,None)
         print("Archive recovery operation failed; no unverified projection published.",file=sys.stderr)
         return 2
 

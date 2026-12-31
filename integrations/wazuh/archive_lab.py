@@ -41,6 +41,8 @@ CHECKS=(
     "detached_readonly_monitor", "detached_receipt_pin_denied", "detached_restore_without_intake",
     "detached_recovery_conflict_denied", "detached_retention_threshold_denied",
     "live_retention_signal_ok", "live_retention_signal_low",
+    "independent_process_restore","low_retention_forwarded","unverified_forwarded",
+    "missing_collector_detected","profile_collision_blocked","extended_exact_version_reused",
 )
 
 
@@ -251,6 +253,51 @@ def run(root, server, mc, checks):
         code,signal=monitor_retention(reader,"worker",path,pin,86401)
         check("live_retention_signal_low",code==3 and signal["status"]=="WORM_RETENTION_LOW"
               and signal["remaining_seconds"]<86401 and projection.read_bytes()==b"unexpected")
+
+        # A fresh interpreter gets the reader configuration, no intake path or writer credentials.
+        clean=root/"isolated";clean.mkdir(mode=0o700)
+        out=clean/"output";out.mkdir(mode=0o700)
+        def invoke(command,*extra,pinned=pin):
+            return subprocess.run([sys.executable,"-B","-m","integrations.wazuh.archive_recovery",command,
+                "--tenant","alpha","--exporter","worker","--days","1","--endpoint",endpoint,
+                "--ca",str(ca),"--credential-file",str(read_path),"--receipt",str(path),
+                "--receipt-sha256",pinned,*extra],cwd=clean,timeout=40,capture_output=True,
+                env={"PYTHONPATH":str(ROOT),"HOME":str(clean),"AWS_EC2_METADATA_DISABLED":"true"})
+        child=invoke("recover","--output",str(out))
+        check("independent_process_restore",child.returncode==0 and
+              (out/result["filename"]).read_bytes()==expected and not state.exists())
+        address=str(clean/"alerts.sock")
+        params=["monitor-retention","--min-remaining-seconds","86401","--alert-socket",address]
+        with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as collector:
+            collector.bind(address)
+            collector.settimeout(3)
+            for name,expected_code,status,token in [
+                ("low_retention_forwarded",3,"WORM_RETENTION_LOW",pin),
+                ("unverified_forwarded",2,"WORM_RETENTION_UNVERIFIED","0"*64)]:
+                child=invoke(*params,pinned=token)
+                check(name,child.returncode==expected_code and
+                      json.loads(collector.recv(1024))==json.loads(child.stdout) and
+                      json.loads(child.stdout)["status"]==status)
+        child=invoke(*params,pinned="0"*64)
+        check("missing_collector_detected",child.returncode==4 and json.loads(child.stdout)["forwarding"]=="FAILED")
+
+        # Synthetic administrator extension only. Never alter production retention here.
+        state2=root/"migration";state2.mkdir(mode=0o700)
+        source=Store(state2)
+        source.accept("beta","migration",events(1,2))
+        ledger2=ArchiveDelivery(state2)
+        original=ledger2.deliver(b,"migration",2)
+        source.accept("beta","migration",events(3,1))
+        longer=Archive(endpoint,"beta",ca,bp,2)
+        check("profile_collision_blocked",rejected(lambda:ledger2.deliver(longer,"migration",2))
+              and rejected(lambda:ledger2.deliver(longer,"migration",1)))
+        item={"Bucket":b.bucket,"Key":object_key("migration",original["batch_id"]),"VersionId":original["version_id"]}
+        admin.put_object_retention(**item,Retention={"Mode":"COMPLIANCE","RetainUntilDate":utc(int(time())+172850)})
+        resumed=ledger2.deliver(longer,"migration",1)
+        check("extended_exact_version_reused",resumed["version_id"]==original["version_id"]
+              and resumed["event_count"]==2 and resumed["batch_id"]==original["batch_id"]
+              and ledger2.verify(b,"migration",original["batch_id"])["version_id"]==original["version_id"]
+              and ledger2.deliver(longer,"migration",1)["event_count"]==1)
 
 
 def aws_profile_sdk_contract():

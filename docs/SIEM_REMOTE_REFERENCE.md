@@ -243,8 +243,32 @@ pins for re-verification until its pending work is resolved. For a new
 retention policy, use a separately approved new bucket/target (same tenant,
 distinct least-privilege credentials and target identity), preserve the old
 bucket and its receipts, and verify the new immutable projection before
-cutover; no automatic overwrite, retention shortening, or deletion. An
-in-place same-bucket profile migration is not supported by this reference.
+cutover; no automatic overwrite, retention shortening, or deletion. For an explicitly authorized same-bucket migration to longer retention,
+use the following procedure.
+
+1. Pause both writers. Save the original receipt, its independently held digest,
+   the pending target, batch bounds and requested expiry. Verify the old version,
+   the current key version and payload digest all match. Stop on a delete marker,
+   unknown version, conflicting bytes, missing receipt or expired pending request.
+2. Have a separate authorized retention administrator extend COMPLIANCE on that
+   exact version to at least the pending requested expiry. This is irreversible
+   until expiry. Keep the original credentials and profile unchanged and require
+   approval for the longer retention and storage cost. No deletion or overwrite.
+3. Recheck retention and the current version. Resume the pending target with its
+   original settings. Confirm the same version, event count and digest, verify
+   the old receipt again, then process remaining events. Repeat the review for
+   each collision. Keep the old profile for historical verification. If extension
+   is unsuitable, use a new approved target. Changing the batch limit cannot
+   repair an existing pending manifest.
+
+For a read-only check, run the archive recovery module with
+`monitor-retention --min-remaining-seconds N --alert-socket /run/collector/alerts.sock`
+and the pinned receipt, endpoint and reader options used by check-receipt.
+Use a trusted local Unix datagram collector in a restricted directory. Exit 0
+is healthy and quiet. Exit 3 signals low retention and exit 2 signals
+unverified status. Exit 4 means forwarding failed. Monitor missed runs and
+all nonzero exits separately. Only status and time counters are sent.
+Local delivery does not attest remote paging or operator acknowledgement.
 Bucket creation, versioning, Object Lock,
 retention policy, TLS and per-tenant storage credentials are operator duties.
 
