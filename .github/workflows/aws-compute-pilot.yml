@@ -8,7 +8,27 @@ concurrency:
   group: agentic-compute-disposable-pilot
   cancel-in-progress: false
 jobs:
+  rehearsal:
+    if: github.repository == 'ldeeloy-cyber/agentic-sec-gate' && github.event.forced == false && github.event.deleted == false
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      pair: ${{ steps.plan.outputs.pair }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          set -eu
+          if grep -qx 'ha-pair-once' .github/aws-compute-pilot.request; then
+            echo 'pair=ha' >> "$GITHUB_OUTPUT"
+            python3 -B -m admin.pg_pair_rehearsal
+          fi
   metadata:
+    needs: rehearsal
     if: >-
       github.repository == 'ldeeloy-cyber/agentic-sec-gate' &&
       github.repository_id == '1475556431' &&
@@ -33,6 +53,7 @@ jobs:
             /admin/aws_compute_smoke.py
             /admin/aws_ha_pair.py
             /admin/aws_private_pair.py
+            /admin/aws_pg_pair.py
             /.github/aws-compute-pilot.request
       - name: Validate pinned pilot inputs
         id: request
@@ -49,13 +70,15 @@ jobs:
           test ! -L admin/aws_compute_smoke.py
           test ! -L admin/aws_ha_pair.py
           test ! -L admin/aws_private_pair.py
+          test ! -L admin/aws_pg_pair.py
           [[ "$(wc -l < .github/aws-compute-pilot.request)" == 1 ]]
           sha256sum --check --status <<'PINS'
           58ee87cb8cf959fd1fa4136d90e54b4303bf3df8380ddcb8a78f6cfe9d4a0b5b  admin/aws_compute_preflight.py
           b3501dd429c1bf21a86da4adea4e156490cd369eaa2d6fb43bbb6016d162d247  admin/aws_compute_lifecycle.py
-          889671886a0d42d05e3f7f3cbac673b5ec0bf79bf2b501f4c409833086cb666d  admin/aws_compute_smoke.py
+          0203e447d1958bc5c315fe3624690524c9cd1de673f704a6ab77730418455b62  admin/aws_compute_smoke.py
           2699eb3c493b10155738504927e00799174286f7d8a05f3071efccdcd90a2f3c  admin/aws_ha_pair.py
           f1a054137d0c18cbd8dec845389968f2273454f537dc56ac88be8c9d120186ed  admin/aws_private_pair.py
+          ee35b4f1fdfe53c79939d204a2a656c3589a97043adbfce1153c1a4a20fdc45e  admin/aws_pg_pair.py
           PINS
           case "$(cat .github/aws-compute-pilot.request)" in
             preflight-only)

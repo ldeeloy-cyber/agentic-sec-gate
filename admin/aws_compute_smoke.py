@@ -141,7 +141,8 @@ def operate(call,account,run,attempt,mode):
     print(json.dumps({'status':'TWO_AZ_SSM_TIMER_VERIFIED','pair':mode,'private_port_planned':rule['IpPermissions'][0]['FromPort'],'hosts':2,'encrypted_volumes':2,'no_inbound':True,'ha_or_siem_validated':False}))
 
     if mode=='ha':
-        fence_primary(call,hh)
+        from admin.aws_pg_pair import exercise
+        exercise(call,until,hh,rule,fence_primary)
 
 def fence_primary(call,pair):
     # Only after both timers and the original placement have been verified.
