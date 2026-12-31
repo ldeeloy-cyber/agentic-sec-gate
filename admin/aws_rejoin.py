@@ -131,7 +131,9 @@ def restore(call,plan,hosts,until,source,verify_timers):
                         and x['IpRanges'] in ([{'CidrIp':plan['writer_ip']+'/32'}],[{'CidrIp':ip+'/32'}]),
                         'unexpected peer scope')
                 return x['IpRanges']==[{'CidrIp':ip+'/32'}]
-            until(changed,'replacement private rule unavailable',180)
+            print('WAITING_FOR_REPLACEMENT_PRIVATE_RULE',flush=True)
+            until(changed,'replacement private rule unavailable',300)
+            print('REPLACEMENT_PRIVATE_RULE_VERIFIED',flush=True)
         result=pg.receive(call,until,ids[target],pg.send(call,ids[target],script),marker)
         require(marker in result,'missing rejoin evidence')
         return result
