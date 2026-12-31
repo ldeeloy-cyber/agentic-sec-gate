@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import re
 import ssl
+import socket
 import subprocess
 import sys
 import tempfile
@@ -110,8 +111,12 @@ def running(root):
     matches=re.findall(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}",bootstrap)
     need(len(matches)==1,"Expected bootstrap hash")
     config,users=configuration(root,matches[0])
+    # Retain the same loopback endpoint across a complete container stop/start.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1",0))
+        port=probe.getsockname()[1]
     settings=["docker","run","-d","--name",name,"--hostname","agentic-indexer","--network",network,
-              "--publish","127.0.0.1::9200","--memory","4g","--cpus","2",
+              "--publish",f"127.0.0.1:{port}:9200","--memory","4g","--cpus","2",
               "--ulimit","memlock=-1:-1","--ulimit","nofile=65536:65536",
               "-e","OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"]
     for source,target in ((config,"opensearch.yml"),(users,"opensearch-security/internal_users.yml"),
@@ -152,22 +157,37 @@ def running(root):
                         pass
                     raise RuntimeError("Indexer administrative "+method+" "+path+": "+str(result.code)+" "+code)
                 return decode(raw)
-        deadline=monotonic()+180
-        while monotonic()<deadline:
-            try:
-                health=admin("GET","/_cluster/health")
-                if health.get("status") in ("yellow","green"):
-                    roles=admin("GET","/_plugins/_security/api/roles")
-                    if type(roles) is dict and roles:
-                        break
-            except (RuntimeError,URLError,OSError,IntakeError):
-                pass
-            sleep(3)
-        else:
-            # Diagnostic output is limited to the last fixed-size lines; no
-            # credential values or request payloads are printed by the lab.
-            raise RuntimeError("Pinned Wazuh Indexer readiness timed out")
-        yield endpoint,ca,admin
+        def ready():
+            deadline=monotonic()+180
+            while monotonic()<deadline:
+                try:
+                    health=admin("GET","/_cluster/health")
+                    if health.get("status") in ("yellow","green"):
+                        roles=admin("GET","/_plugins/_security/api/roles")
+                        if type(roles) is dict and roles:
+                            break
+                except (RuntimeError,URLError,OSError,IntakeError):
+                    pass
+                sleep(3)
+            else:
+                # Diagnostic output is limited to the last fixed-size lines; no
+                # credential values or request payloads are printed by the lab.
+                raise RuntimeError("Pinned Wazuh Indexer readiness timed out")
+        ready()
+
+        def restart(offline):
+            started=monotonic()
+            command(["docker","stop","--time","20",name],timeout=40)
+            need(command(["docker","inspect","-f","{{.State.Running}}",name]).strip()==b"false",
+                 "Indexer did not stop")
+            offline()
+            command(["docker","start",name])
+            need(command(["docker","port",name,"9200/tcp"]).decode().strip()==binding,
+                 "Indexer endpoint changed")
+            ready()
+            return monotonic()-started
+
+        yield endpoint,ca,admin,restart
     finally:
         subprocess.run(["docker","rm","-f","-v",name],capture_output=True,timeout=30)
         subprocess.run(["docker","network","rm",network],capture_output=True,timeout=30)
@@ -192,7 +212,7 @@ def run(root):
                "principal":"svc:synthetic","operation":"invoke","outcome":"DENY",
                "time_unix_nano":"1797868800000000000"} for i in (1,2,3)]
         store.accept(tenant,"workload",canonical({"schema_version":1,"events":rows}))
-    with running(root) as (endpoint,ca,admin):
+    with running(root) as (endpoint,ca,admin,restart):
         clients={}
         for tenant in ("alpha","beta"):
             idx=index_name(tenant)
@@ -315,7 +335,35 @@ def run(root):
 
         if os.environ.get("PILOT_ALERTS_SHA256"):
             from integrations.wazuh.relay import deliver_alerts
-            count=deliver_alerts(clients,os.environ["PILOT_ALERTS_SHA256"])
+            from integrations.wazuh.relay import validate
+            import hashlib
+            expected=os.environ["PILOT_ALERTS_SHA256"]
+            batch=Path("pilot-alerts.json")
+            need(not batch.is_symlink() and 0<batch.stat().st_size<=16384,"Invalid spool")
+            raw=batch.read_bytes()
+            need(hashlib.sha256(raw).hexdigest()==expected,"Invalid batch digest")
+            alerts=json.loads(raw)
+            validate(alerts)
+            # Commit one alert before the outage. A replay must not mask lost state.
+            first=alerts[0]
+            origin=clients[first["tenant"]]
+            origin.deliver(first,monotonic()+20)
+
+            def offline():
+                try:
+                    deliver_alerts(clients,expected)
+                except URLError as exc:
+                    need(isinstance(exc.reason,ConnectionRefusedError),"Unexpected outage failure")
+                else:
+                    raise RuntimeError("Stopped indexer accepted an alert")
+                check("offline_batch_preserved",batch.read_bytes()==raw)
+
+            elapsed=restart(offline)
+            _,prior=origin.request("GET","/"+origin.index+"/_doc/"+first["id"],None,monotonic()+20,(200,))
+            check("pre_outage_alert_survived",prior["_version"]==1 and prior["_source"]==first)
+            count=deliver_alerts(clients,expected)
+            check("indexer_stop_restart_replay",count==len(alerts))
+            print("INDEXER_RESTART_READY_SECONDS=%.3f"%elapsed,file=sys.stderr,flush=True)
             check("manager_alerts_readback_replay_and_isolation_"+str(count),count>=3)
     return {"status":"PASSED","scope":"real isolated Wazuh Indexer custom projection indexes; not production or immutable retention",
             "image":IMAGE,"checks":checks,"total":len(checks)}
