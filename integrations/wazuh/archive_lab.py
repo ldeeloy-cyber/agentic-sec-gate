@@ -317,6 +317,50 @@ def signature_valid(tool, binary, signature):
     return result.returncode==0
 
 
+def restore_alert_batch(root, server, mc, expected):
+    """Synthetic relay only. Restore via tenant readers after removing the input."""
+    from integrations.wazuh.relay import validate
+    path=Path("pilot-alerts.json")
+    need(not path.is_symlink() and 0<path.stat().st_size<=16384,"Invalid alert spool")
+    with running(root,server,mc) as (endpoint,ca,admin,provision):
+        readers={}
+        receipts={}
+        rows=json.loads(path.read_bytes())
+        validate(rows)
+        need(digest(path.read_bytes())==expected,"Unexpected manager digest")
+        until=int(time())+86300
+        for tenant in ("alpha","beta"):
+            writer=Archive(endpoint,tenant,ca,credential(root,provision,admin,tenant),1)
+            rp=identity(root,provision,tenant,"reader",["s3:GetObjectVersion","s3:GetObjectRetention"])
+            readers[tenant]=Archive(endpoint,tenant,ca,rp,1)
+            shard=json.dumps([[i,r] for i,r in enumerate(rows) if r["tenant"]==tenant],
+                             sort_keys=True).encode()
+            pin=digest(shard)
+            key=object_key("wazuh",pin)
+            receipt=writer.put(key,shard,until)
+            receipts[tenant]=(key,pin,receipt["version_id"])
+        del rows,shard,writer
+        path.unlink()
+        recovered={}
+        for tenant,(key,pin,version) in receipts.items():
+            other=readers["beta" if tenant=="alpha" else "alpha"]
+            need(denied(lambda:other.client.get_object(Bucket=readers[tenant].bucket,
+                        Key=key,VersionId=version)),"Reader crossed tenant boundary")
+            raw,lock=readers[tenant].fetch_version(key,pin,until,version)
+            need(lock["retain_until"]-time()>82800,"Insufficient remaining retention")
+            for i,row in json.loads(raw):
+                need(type(i) is int and i not in recovered and row["tenant"]==tenant,
+                     "Invalid restored tenant or position")
+                recovered[i]=row
+        restored=[recovered[i] for i in range(len(recovered))]
+        validate(restored)
+        payload=json.dumps(restored,sort_keys=True).encode()
+        need(digest(payload)==expected,"Restored batch mismatch")
+        with path.open("xb") as out:
+            out.write(payload)
+        return len(restored)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server",type=Path,required=True);parser.add_argument("--mc",type=Path,required=True)
@@ -344,6 +388,10 @@ def main():
         with tempfile.TemporaryDirectory(prefix="agentic-worm-") as tmp:
             run(Path(tmp),a.server.resolve(),a.mc.resolve(),checks)
         need(tuple(checks)==CHECKS,"Missing archive scenarios")
+        if "PILOT_ALERTS_SHA256" in os.environ:
+            with tempfile.TemporaryDirectory(prefix="agentic-alert-restore-") as tmp:
+                report["restored_manager_alerts"]=restore_alert_batch(
+                    Path(tmp),a.server.resolve(),a.mc.resolve(),os.environ["PILOT_ALERTS_SHA256"])
         report["status"]="PASSED"
     except Exception as exc:
         # Only a controlled stage/type is printed, not remote response bodies or credentials.
