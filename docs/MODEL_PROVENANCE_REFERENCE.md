@@ -128,3 +128,9 @@ pins, different source/workflow/run, altered reports/BOM/manifest/layers,
 missing or changed signed blob bytes, invalid signature or model linkage fail
 closed. Actual publisher attestations and training history are still absent.
 Synthetic tests with disposable Ed25519 keys validate this contract only.
+
+## Registry check for the selected model — 2026-12-31
+
+The [Ollama registry entry](https://ollama.com/library/qwen2.5:1.5b-instruct) displays manifest prefix 65ec06548149 and Q4_K_M. The [model layer](https://ollama.com/library/qwen2.5:1.5b-instruct/blobs/183715c43589) has prefix 183715c43589. The manifest prefix agrees with the full digest pinned in integrations/community/model_lab.py. Prefixes are discovery aids only. Keep full manifest and per-layer checks mandatory. The registry description of a model family does not bind an exact training inventory or a supplier signing key to this build.
+
+For each of smollm2:135m, qwen2.5:0.5b-instruct and qwen2.5:1.5b-instruct, the open evidence request is a detached publisher statement covering the exact manifest and layers, an independently authenticated publisher key fingerprint, and training lineage for that release. Retain third-party weight matches separately. Do not use a maintainer signature to fill the supplier field.

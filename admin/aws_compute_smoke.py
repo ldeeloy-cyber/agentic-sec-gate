@@ -143,6 +143,9 @@ def operate(call,account,run,attempt,mode):
     if mode=='ha':
         from admin.aws_pg_pair import exercise
         exercise(call,until,hh,rule,fence_primary)
+    if mode=='siem':
+        from admin.aws_siem_pair import exercise as test_siem
+        test_siem(call,until,hh,rule)
 
 def fence_primary(call,pair):
     # Only after both timers and the original placement have been verified.
