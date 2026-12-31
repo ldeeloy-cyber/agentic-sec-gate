@@ -123,6 +123,20 @@ def operate(call,account,run,attempt,mode):
     rule=peer_rule(mode,PAIR_SOURCE,hh,sg[0],interfaces)
     require({a['InstanceId'] for v in volumes for a in v['Attachments']}==set(ids)
             and all(len(v['Attachments'])==1 for v in volumes),'unexpected volume attachment')
+    verify_timers(call,ids)
+    print(json.dumps({'status':'TWO_AZ_SSM_TIMER_VERIFIED','pair':mode,'private_port_planned':rule['IpPermissions'][0]['FromPort'],'hosts':2,'encrypted_volumes':2,'no_inbound':True,'ha_or_siem_validated':False}))
+
+    if mode=='ha':
+        from admin.aws_pg_pair import exercise
+        cas=exercise(call,until,hh,rule,fence_primary)
+        if os.environ.get('RUN_REJOIN')=='true':
+            from admin.aws_rejoin import checkpoint
+            checkpoint(run,hh,cas)
+    if mode=='siem':
+        from admin.aws_siem_pair import exercise as test_siem
+        test_siem(call,until,hh,rule)
+
+def verify_timers(call,ids):
     def online():
         report=call('ssm','describe-instance-information',{'Filters':[{'Key':'InstanceIds','Values':ids}]})['InstanceInformationList']
         return {i['InstanceId'] for i in report if i['PingStatus']=='Online'}==set(ids)
@@ -138,14 +152,6 @@ def operate(call,account,run,attempt,mode):
         if any(r['Status'] in ('Failed','Cancelled','TimedOut','Cancelling') for r in rows): raise ValueError('SSM check failed')
         return len(rows)==2 and {r['InstanceId'] for r in rows}==set(ids) and all(r['Status']=='Success' for r in rows)
     until(verified,'SSM timer verification incomplete',150)
-    print(json.dumps({'status':'TWO_AZ_SSM_TIMER_VERIFIED','pair':mode,'private_port_planned':rule['IpPermissions'][0]['FromPort'],'hosts':2,'encrypted_volumes':2,'no_inbound':True,'ha_or_siem_validated':False}))
-
-    if mode=='ha':
-        from admin.aws_pg_pair import exercise
-        exercise(call,until,hh,rule,fence_primary)
-    if mode=='siem':
-        from admin.aws_siem_pair import exercise as test_siem
-        test_siem(call,until,hh,rule)
 
 def fence_primary(call,pair):
     # Only after both timers and the original placement have been verified.
@@ -245,6 +251,15 @@ if __name__=='__main__':
         require(account.isascii() and account.isdigit() and len(account)==12 and run.isdigit() and attempt.isdigit(),'bad workflow identity')
         if phase=='provision':provision(api,read_cli,account,run,attempt,datetime.now(timezone.utc),os.environ['PAIR_MODE'])
         elif phase=='operator':operate(api,account,run,attempt,os.environ['PAIR_MODE'])
+        elif phase in ('replace','restore'):
+            from admin.aws_rejoin import read_plan, replace, restore
+            require(attempt=='1' and os.environ['PAIR_MODE']=='ha' and os.environ['RUN_REJOIN']=='true','wrong phase')
+            identity(api,'provision' if phase=='replace' else 'operator',account,run,attempt)
+            plan=read_plan(run)
+            if phase=='replace':
+                replace(api,read_cli,plan,hosts(api),datetime.now(timezone.utc),PAIR_SOURCE,PROVISION_END)
+            else:
+                restore(api,plan,hosts,until,PAIR_SOURCE,verify_timers)
         elif phase=='cleanup':cleanup(api,read_cli,account,run,attempt)
         else:raise ValueError('unknown phase')
     except Exception as exc:

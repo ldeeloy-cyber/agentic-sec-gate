@@ -5,7 +5,7 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | Gate | Verified to date | Remaining acceptance evidence |
 |---|---|---|
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
-| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed) | Separate-host Wazuh manager/indexer, authenticated ingestion and query, replay/outage checks |
+| #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. | Independent archive recovery, retention alarm, archive tenant-denial and outage acceptance remain open |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
 | #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion and verified write | Fresh replacement identity, replica rejoin, application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
@@ -54,3 +54,17 @@ Two actual t3.small hosts in distinct Ohio AZs, encrypted gp3 disks, IMDSv2 requ
 - [Wazuh Manager](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52990181815/job/164070516138) projected synthetic alerts. A separate [Indexer job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52990181815/job/164071148532) checked the artifact digest, exact readback, idempotent replay and denial of cross-tenant reads for eight alerts. Transport between jobs used a workflow artifact. A direct network drill requires separate evidence.
 - The protected SIEM mode uses the manager's private /32 as the sole TCP 9200 source. The indexer host runs a short-lived mTLS receiver on that port and a separate local HTTPS indexer with tenant-scoped credentials. The receiver drops the first acknowledgement after persisting the batch and verifies the retry. Acceptance requires the same batch digest at both endpoints and successful indexer checks. This exercise does not test a full service outage, a production SLA or S3 restoration of the same batch.
 - Independent corpus authorship, publisher signatures and independent release approval are still open. Preserve the distinction between linkable results and independently signed evidence. Overall acceptance remains 19/24.
+
+## Distributed Wazuh exercise — 2026-12-31
+
+[Protected AWS execution](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52990865122/job/164072948625) at [5574b88](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/5574b8845508dbe2d57097a91cf464a887c6a6b3) completed successfully.
+
+- Two m7i-flex.large instances in separate Ohio zones passed timer, SSM and encrypted volume checks. A single TCP 9200 rule admitted the Manager private /32 to the lab group. No public inbound rule.
+- A temporary mutual-TLS receiver on the Indexer host persisted the Manager's synthetic alert batch, deliberately closed the first connection before acknowledging and accepted only an identical retry. The receiver handed off to the local Wazuh Indexer via authenticated HTTPS. This was a custom transport.
+- The Indexer host reported eight distinct IDs for eight alerts across two synthetic tenants. Manager and Indexer SSM commands returned success with the same SHA-256 batch digest `9a4a305251e292fa66df51737d30416da94df3f4989a084ff7b61a5cca935f87`. Exact readback, replay and cross-tenant denial checks passed at 16:15:14 UTC.
+- Cleanup passed at 16:16:17 UTC. A separate EC2 API inventory found two terminated records and zero tagged volumes, interfaces, addresses, subnets, VPCs, route tables, security groups and internet gateways.
+- This drill covered lost acknowledgements. Full outage recovery and WORM restoration of this batch remain unverified. No gate or release promoted.
+
+## Protected fresh replica exercise
+
+The ha-rejoin-once request repeats the protected two-host drill. After promotion and a confirmed write, a new 15-minute provision session checks the original writer's terminated state, run identity, remaining deadline, credits and sole running member before launching one replacement in the original fault domain. The replacement inherits the original shutdown deadline. The operator verifies both timers and waits for the single private TCP 5432 source to switch from the original standby to the replacement. Rejoin rotates trust, restarts the promoted server, takes a fresh base backup and requires synchronous remote application of row 102 on a read-only replica. A request by itself is not evidence of completion.

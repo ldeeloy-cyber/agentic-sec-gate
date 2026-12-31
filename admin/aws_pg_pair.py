@@ -123,7 +123,7 @@ echo WRITABLE
 
 def send(call, node, script):
     return call('ssm','send-command',{'InstanceIds':[node], 'DocumentName':'AWS-RunShellScript',
-        'Parameters':{'commands':[script], 'executionTimeout':['240']},'TimeoutSeconds':120})['Command']['CommandId']
+        'Parameters':{'commands':[script], 'executionTimeout':['340']},'TimeoutSeconds':120})['Command']['CommandId']
 
 
 def receive(call, until, node, command, label):
@@ -141,7 +141,7 @@ def receive(call, until, node, command, label):
         require(len(plugins)==1 and plugins[0]['ResponseCode']==0, label + ' incomplete')
         output.append(plugins[0]['Output'])
         return True
-    until(poll, label + ' timeout', 260)
+    until(poll, label + ' timeout', 360)
     return output[0]
 
 
@@ -194,3 +194,4 @@ def exercise(call, until, hosts, rule, fence):
     print(json.dumps({'status':'PROMOTED_AND_WRITABLE','synthetic_rows_recovered':100,
                       'fence_to_confirmed_write_seconds':round(time.monotonic()-start,3),
                       'replacement_verified':False,'production_rpo_verified':False}))
+    return server_ca,client_ca
