@@ -1,4 +1,4 @@
-# Final acceptance tracker — 2026-12-30
+# Final acceptance tracker — 2026-12-31
 
 This tracker distinguishes candidate engineering evidence from **external acceptance**. It supplements, not replaces, the detailed historical roadmap. Baseline: **19/24 (79.2%)** reference/lab milestones accepted; five final milestones remain partial. No claim of production readiness or GA.
 
@@ -7,7 +7,7 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
 | #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed) | Separate-host Wazuh manager/indexer, authenticated ingestion and query, replay/outage checks |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
-| #22 — distributed HA | Same-host guarded PostgreSQL HA lab: 29 checks; real AWS eligibility and quota discovery; protected OIDC preflight passed | Multi-host deployment, replication and fencing/failover/replacement evidence; multi-host Kubernetes acceptance |
+| #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion and verified write | Fresh replacement identity, replica rejoin, application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
 
 ## Evidence anchors
@@ -33,5 +33,15 @@ Two actual t3.small hosts in distinct Ohio AZs, encrypted gp3 disks, IMDSv2 requ
 
 - [Compute cleanup](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52813605031) completed. Independent Ohio DescribeTags found no AgenticSecGatePilot tags and no active regional instances were observed.
 - [WORM cleanup](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52844544126) verified bucket absence after expiry. Independent S3 ListBuckets confirmed absence. This supersedes the scheduled cleanup above.
-- For the initial distributed pair, use admin.aws_ha_pair.initial_pair with the reviewed source SHA, a fresh run token and distinct subnets. It builds requests offline with primary/standby roles and source tags for the placement collector. The smoke workflow remains unchanged. Tags do not prove code execution. Before launch verify actual AZs, role conditions, private peer connectivity, hard termination and budget. The smoke security group has no inbound rules and cannot support direct PostgreSQL replication.
-- External Wazuh ingestion, distributed PostgreSQL and Kubernetes acceptance remain open. Baseline 19/24.
+- For the initial distributed pair, use admin.aws_ha_pair.initial_pair with the reviewed source SHA, a fresh run token and distinct subnets. It builds requests offline with primary/standby roles and source tags for the placement collector. This describes the earlier smoke run. Tags do not prove code execution. Before launch verify actual AZs, role conditions, private peer connectivity, hard termination and budget. The smoke security group has no inbound rules and cannot support direct PostgreSQL replication.
+- The later two-host database run is recorded below.
+
+## Two-zone PostgreSQL failover — 2026-12-31
+
+[Protected AWS job](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52970311263/job/164004594271) on [9a6e457](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/9a6e4577082445a58433462dd6064907992305c5) succeeded. The separate single-runner rehearsal is excluded from these results.
+
+- Two disposable hosts in distinct Ohio availability zones passed SSM timer and encrypted disk checks. Independent inventory verified one TCP 5432 rule restricted to the standby private /32.
+- The primary observed streaming replication with a TLS client certificate. The standby confirmed recovery mode, 100 synthetic rows and the expected sum before fencing.
+- EC2 primary termination took 25.540 s. The standby was online. From the start of fencing through promotion and confirmed write, elapsed time was 34.032 s including the termination interval. The promoted database retained the expected count and sum and accepted row 101.
+- The workflow reported no tagged residue at 13:58:43 UTC. Independent EC2 API verification found two terminated records and zero pilot volumes, interfaces, elastic addresses, subnets, VPCs, route tables, security groups or internet gateways.
+- This planned exercise waited for replay before terminating the primary. It cannot establish zero data loss under arbitrary failures or a production recovery objective. Gate 22 remains partial, with 19/24 overall.
