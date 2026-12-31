@@ -16,9 +16,7 @@ nodes:
 KIND
 [[ $(kubectl config current-context) == "kind-$cluster" ]]
 kubectl wait --for=condition=Ready nodes --all --timeout=120s
-docker pull python:3.12-slim
-image=$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')
-[[ $image =~ ^(docker.io/library/)?python@sha256:[a-f0-9]{64}$ ]]
+image=python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 echo "Resolved runtime image $image"
 kubectl create namespace dispatch
 kubectl label namespace dispatch pod-security.kubernetes.io/enforce=restricted
@@ -79,8 +77,12 @@ probe "$one"
 probe "$two"
 docker stop -t 10 "$a"
 [[ $(docker inspect -f '{{.State.Running}}' "$a") == false ]]
-kubectl wait --for=condition=Ready=false "node/$a" --timeout=8s || \
-  kubectl wait --for=condition=Ready=Unknown "node/$a" --timeout=100s
+for _ in {1..55}; do
+  state=$(kubectl get node "$a" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+  [[ $state == False || $state == Unknown ]] && break
+  sleep 2
+done
+[[ $state == False || $state == Unknown ]]
 probe "$two"
 echo SECOND_WORKER_DISPATCH_VERIFIED
 docker start "$a"
