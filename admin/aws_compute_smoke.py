@@ -13,6 +13,7 @@ from admin.aws_private_pair import siem_pair, peer_rule
 # Source of the IAM-bound pair builders, distinct from the workflow trigger SHA.
 PAIR_SOURCE = '6d8be7c1637d9e7fdab5eb33535ccf2d8a331e60'
 PROVISION_END = datetime(2026, 12, 31, 22, tzinfo=timezone.utc)
+SIEM_PROVISION_END = datetime(2027, 1, 1, 1, 30, tzinfo=timezone.utc)
 BUILDERS = {'ha': initial_pair, 'siem': siem_pair}
 
 TAG_KEY='AgenticSecGatePilot'
@@ -64,7 +65,8 @@ def provision(call,read,account,run,attempt,now,mode="ha"):
     # Empty tag inventory in all categories, not merely absence of VPC.
     require(inventory(read,expected)['status']=='NO_TAGGED_RESIDUE_OBSERVED','existing pilot residue')
     require(mode in BUILDERS and attempt == '1', 'invalid pair or rerun')
-    require(now + timedelta(minutes=40) <= PROVISION_END, 'insufficient provision window')
+    cutoff = SIEM_PROVISION_END if mode == "siem" else PROVISION_END
+    require(now + timedelta(minutes=40) <= cutoff, 'insufficient provision window')
     # This one short smoke is bounded by actual 15-minute session and job timeout.
     end=now+timedelta(minutes=35)
     # Only arm automatic teardown after checking that no prior pilot exists.

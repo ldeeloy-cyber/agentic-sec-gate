@@ -27,7 +27,16 @@ class TestSmoke(unittest.TestCase):
         self.check_pair('ha', 't3.small', 16)
         self.check_pair('siem', 'm7i-flex.large', 40)
 
-    def check_pair(self, mode, shape, size):
+    def test_siem_extension_boundary(self):
+        last=datetime(2027,1,1,0,50,tzinfo=timezone.utc)
+        self.check_pair("siem","m7i-flex.large",40,last)
+        with patch("admin.aws_compute_smoke.evaluate"),patch("admin.aws_compute_smoke.inventory",
+                return_value={"status":"NO_TAGGED_RESIDUE_OBSERVED"}):
+            for mode,now in [("ha",last),("siem",last.replace(second=1))]:
+                with self.assertRaisesRegex(ValueError,"insufficient provision window"):
+                    provision(lambda *args:{"Arn":arn("provision")},None,ACCOUNT,RUN,ATTEMPT,now,mode)
+
+    def check_pair(self, mode, shape, size, now=NOW):
         ops=[]; launches=[]
         def call(service,op,p=None):
             ops.append(op)
@@ -46,7 +55,7 @@ class TestSmoke(unittest.TestCase):
             if op in ('modify-vpc-attribute','attach-internet-gateway','create-route','associate-route-table'):return {}
             raise AssertionError(op)
         with patch('admin.aws_compute_smoke.evaluate'),patch('admin.aws_compute_smoke.inventory',return_value={'status':'NO_TAGGED_RESIDUE_OBSERVED'}):
-            provision(call,None,ACCOUNT,RUN,ATTEMPT,NOW,mode)
+            provision(call,None,ACCOUNT,RUN,ATTEMPT,now,mode)
         self.assertEqual(len(launches),2)
         for spec in launches:
             self.assertEqual(spec['InstanceType'],shape)

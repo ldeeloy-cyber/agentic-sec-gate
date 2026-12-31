@@ -26,7 +26,7 @@ jobs:
           if grep -Eqx 'ha-(pair|rejoin-v2)-once' .github/aws-compute-pilot.request; then
             echo 'pair=ha' >> "$GITHUB_OUTPUT"
             python3 -B -m admin.pg_pair_rehearsal
-          elif grep -qx 'siem-outage-once' .github/aws-compute-pilot.request; then
+          elif grep -qx 'siem-outage-v2-once' .github/aws-compute-pilot.request; then
             echo 'pair=siem' >> "$GITHUB_OUTPUT"
             python3 -B -m unittest discover -s tests -p test_siem_pair.py
             python3 -B -m admin.aws_siem_pair
@@ -87,7 +87,7 @@ jobs:
           sha256sum --check --status <<'PINS'
           58ee87cb8cf959fd1fa4136d90e54b4303bf3df8380ddcb8a78f6cfe9d4a0b5b  admin/aws_compute_preflight.py
           b3501dd429c1bf21a86da4adea4e156490cd369eaa2d6fb43bbb6016d162d247  admin/aws_compute_lifecycle.py
-          2c5b80a85e128cc5f50e8ce52569f13fc85f4de6edb09d7949610ef2b2d51a05  admin/aws_compute_smoke.py
+          a924616aca16d356e23b48a7d3b5f7e8497e565927fd1a8cddd456026db507d9  admin/aws_compute_smoke.py
           2699eb3c493b10155738504927e00799174286f7d8a05f3071efccdcd90a2f3c  admin/aws_ha_pair.py
           f1a054137d0c18cbd8dec845389968f2273454f537dc56ac88be8c9d120186ed  admin/aws_private_pair.py
           03ef7dd760a67d33ca46409a6f47f96eaa5683d048bc4046f019a500d2847001  admin/aws_pg_pair.py
@@ -107,7 +107,7 @@ jobs:
               echo 'prefix=compute-cleanup' >> "$GITHUB_OUTPUT"
               echo 'mode=inventory-only' >> "$GITHUB_OUTPUT"
               ;;
-            ha-pair-once|siem-outage-once|ha-rejoin-v2-once)
+            ha-pair-once|siem-outage-v2-once|ha-rejoin-v2-once)
               [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
               if grep -qx 'ha-rejoin-v2-once' .github/aws-compute-pilot.request; then
                 echo 'rejoin=true' >> "$GITHUB_OUTPUT"
