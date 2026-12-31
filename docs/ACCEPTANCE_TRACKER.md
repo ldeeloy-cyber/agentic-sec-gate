@@ -7,12 +7,12 @@ This tracker distinguishes candidate engineering evidence from **external accept
 | #16 — adversarial evaluation | Local real Garak/PyRIT runs | Independent private holdout corpus, results and attestation |
 | #18 — WORM and external SIEM | Real S3 COMPLIANCE WORM test (version deletion and shortening refused; recovery checksum verified, expired version and bucket removed). Two-zone Wazuh mTLS delivery, replay after lost acknowledgement, readback and tenant separation verified below. | Independent archive recovery, retention alarm, archive tenant-denial and outage acceptance remain open |
 | #20 — model/dataset provenance | Candidate-side integrity controls | Actual independent publisher signature and training dataset provenance from authoritative sources |
-| #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion and verified write | Fresh replacement identity, replica rejoin, application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
+| #22 — distributed HA | 29 local HA checks plus live two-AZ PostgreSQL mTLS replication, primary termination, promotion, verified write and synchronous rejoin of a fresh read-only replica with rotated identities | Application controls across failover, measured recovery objectives and multi-host Kubernetes acceptance |
 | #24 — release governance | Candidate CI: 16 applicable checks passed, 2 expected skips; ruleset retains 11 required checks | Current-head independent approval, protected main integration and GA criteria |
 
 ## Evidence anchors
 
-- [Last verified candidate CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52610025301) for source `ffdde4087be12a9da36f6e80776c12247a82222f`; subsequent commits require their own CI.
+- [Last verified candidate CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53010042809) for source `f6970546725bf9d16e269d76b91d07411669a56d`; subsequent commits require their own CI.
 - [Real WORM run](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52610014061); exact retained data and negative test evidence in [PR comment](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/27#issuecomment-8185246119). Retention ends 2026-12-30 20:46:49 UTC; cleanup scheduled for 20:50 UTC, contingent on approval and actual expiry.
 - [AWS quota/eligibility discovery](https://github.com/ldeeloy-cyber/agentic-sec-gate/pull/27#issuecomment-8200335694): 5 vCPU quota, eligible AMI and two shapes, no active instances, two nodes maximum at once.
 - [Updated CI](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52617505953) for `f54fbd5c98ea54c28748c4ef7dadc2d122659f1c`: 16 successes and 2 expected skips. [Live OIDC preflight](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52617499016) passed all steps using Provision; no compute launched.
@@ -74,3 +74,14 @@ The ha-rejoin-once request repeats the protected two-host drill. After promotion
 [Run 52998299774](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/52998299774/job/164098056269) recovered all 100 synthetic rows and confirmed a write 39.381 seconds after fencing began. The original primary terminated in 31.134 seconds. The replacement launched and both shutdown timers passed verification. The private peer switch was not observed before timeout, so the job stopped before rotating the writer. Row 102 and read-only rejoin remain unverified. Cleanup reported no tagged residue. A separate Ohio inventory found only terminated instance records and zero tagged volumes, interfaces, addresses, subnets, VPCs, route tables, security groups or internet gateways.
 
 For ha-rejoin-v2-once, the operator must check both timer confirmations for the current pair and switch the single TCP 5432 /32 to the replacement after confirmed termination of the old writer. The workflow logs the rule wait and verification separately. The wait is bounded at 300 seconds within the existing job and shutdown limits. No additional IAM permissions or wider ingress. Acceptance unchanged.
+
+### Protected replacement and synchronous rejoin passed — 2026-12-31
+
+[Protected job 164137452338](https://github.com/ldeeloy-cyber/agentic-sec-gate/actions/runs/53010032811/job/164137452338) tested [f697054](https://github.com/ldeeloy-cyber/agentic-sec-gate/commit/f6970546725bf9d16e269d76b91d07411669a56d) in two Ohio availability zones. The separate rehearsal is excluded.
+
+- PostgreSQL verified mTLS streaming and replay before primary termination. Termination took 24.924 s. The promoted standby recovered 100/100 synthetic rows and confirmed a new write 32.926 s after fencing began.
+- The replacement ran in the original fault domain with fresh trust material. After both shutdown timers passed, the operator switched the sole private TCP 5432 /32 to the replacement. The workflow verified the new source at 17:59:52 UTC. The promoted writer restarted on its existing data directory and the replacement took a fresh base backup.
+- At 18:00:25 UTC the test confirmed synchronous streaming over mTLS, remote application of row 102 and a read-only replica in recovery with 102 rows. The peer switch required operator intervention. The write timing excludes rejoin and does not establish uninterrupted service or production recovery objectives.
+- Cleanup reported no tagged residue at 18:01:39 UTC. A separate EC2 inventory found three terminated records and zero tagged volumes, interfaces, addresses, subnets, VPCs, route tables, security groups and internet gateways.
+
+Gate #22 remains partial pending application-level failover checks, recovery objectives and multi-host Kubernetes acceptance.
