@@ -125,13 +125,28 @@ def recover(client, exporter, receipt_file, expected_sha256, output=None, min_re
     return result
 
 
+def monitor_retention(client, exporter, receipt_file, expected_sha256, minimum):
+    """Emit only a bounded signal. Never publish data or change object locks."""
+    require(type(minimum) is int and 1<=minimum<=3650*86400,"Invalid alarm threshold")
+    evidence=recover(client,exporter,receipt_file,expected_sha256)
+    remaining=evidence["retention_remaining_seconds"]
+    require(evidence["status"]=="WORM_PROJECTION_VERIFIED" and
+            type(remaining) is int and remaining>=0,"Unverified retention")
+    alarm=remaining<minimum
+    return (3 if alarm else 0), {
+        "status":"WORM_RETENTION_LOW" if alarm else "WORM_RETENTION_OK",
+        "remaining_seconds":remaining,"minimum_seconds":minimum}
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     commands=p.add_subparsers(dest="command",required=True)
     export=commands.add_parser("export-receipt")
     restore=commands.add_parser("recover")
     audit=commands.add_parser("check-receipt")
-    for command in (export,restore,audit):
+    monitor=commands.add_parser("monitor-retention")
+    monitor.add_argument("--min-remaining-seconds",type=int,required=True)
+    for command in (export,restore,audit,monitor):
         for name in ("endpoint","tenant","exporter","ca"):
             command.add_argument("--"+name,required=True)
         auth=command.add_mutually_exclusive_group(required=True)
@@ -144,7 +159,7 @@ def main(argv=None):
         command.add_argument("--output",required=True)
     export.add_argument("--state",required=True)
     export.add_argument("--batch-id",required=True)
-    for command in (restore,audit):
+    for command in (restore,audit,monitor):
         command.add_argument("--receipt",required=True)
         command.add_argument("--receipt-sha256",required=True)
     audit.add_argument("--min-remaining-seconds",type=int,default=0)
@@ -152,12 +167,19 @@ def main(argv=None):
     try:
         client=Archive(a.endpoint,a.tenant,a.ca,a.credential_file,a.days,aws_region=a.aws_region,
                        aws_account=a.aws_account,aws_session_role=a.aws_session_role)
+        if a.command=="monitor-retention":
+            code,signal=monitor_retention(client,a.exporter,a.receipt,a.receipt_sha256,a.min_remaining_seconds)
+            print(json.dumps(signal,sort_keys=True))
+            return code
         report=(export_receipt(ArchiveDelivery(a.state),client,a.exporter,a.batch_id,a.output)
                 if a.command=="export-receipt" else recover(client,a.exporter,a.receipt,a.receipt_sha256,
                     getattr(a,"output",None),getattr(a,"min_remaining_seconds",0)))
         print(json.dumps(report,sort_keys=True))
         return 0
     except Exception:
+        if a.command=="monitor-retention":
+            print(json.dumps({"status":"WORM_RETENTION_UNVERIFIED"}))
+            return 2
         print("Archive recovery operation failed; no unverified projection published.",file=sys.stderr)
         return 2
 

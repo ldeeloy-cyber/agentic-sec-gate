@@ -19,7 +19,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from integrations.wazuh.archive_delivery import Archive, ArchiveDelivery, bucket_name, object_key, s3_client, target_preflight, utc
 from integrations.wazuh.delivery import digest
-from integrations.wazuh.archive_recovery import export_receipt, recover
+from integrations.wazuh.archive_recovery import export_receipt, recover, monitor_retention
 from integrations.wazuh.indexer_lab import certificates
 from integrations.wazuh.remote_ingest import Store, IntakeError, canonical
 
@@ -40,6 +40,7 @@ CHECKS=(
     "detached_receipt_verified", "reader_cross_tenant_denied", "reader_write_delete_denied",
     "detached_readonly_monitor", "detached_receipt_pin_denied", "detached_restore_without_intake",
     "detached_recovery_conflict_denied", "detached_retention_threshold_denied",
+    "live_retention_signal_ok", "live_retention_signal_low",
 )
 
 
@@ -244,6 +245,12 @@ def run(root, server, mc, checks):
               and projection.read_bytes()==b"unexpected")
         check("detached_retention_threshold_denied",rejected(lambda:recover(reader,"worker",path,pin,
               min_remaining_seconds=86401)) and projection.read_bytes()==b"unexpected")
+
+        code,signal=monitor_retention(reader,"worker",path,pin,60)
+        check("live_retention_signal_ok",code==0 and signal["status"]=="WORM_RETENTION_OK")
+        code,signal=monitor_retention(reader,"worker",path,pin,86401)
+        check("live_retention_signal_low",code==3 and signal["status"]=="WORM_RETENTION_LOW"
+              and signal["remaining_seconds"]<86401 and projection.read_bytes()==b"unexpected")
 
 
 def aws_profile_sdk_contract():
