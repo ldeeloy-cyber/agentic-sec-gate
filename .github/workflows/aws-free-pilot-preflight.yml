@@ -47,7 +47,7 @@ jobs:
           test ! -L admin/aws_lab_budget.py
           test ! -L admin/aws_trial_preflight.py
           sha256sum --check --status <<'PINS'
-          220b436edd4a98c5bdd391f3052e2c35a8af2b88314ee19d45134fe9867d41c6  admin/aws_lab_budget.py
+          41941a7e0067e0e4ad11c44ce36fc14f7bc8c771cea61ddc9e3af934241d9a5c  admin/aws_lab_budget.py
           c8285926d02bc56a81168be254e5e3427777de2f831f24eafc0d484a5b7f4dea  admin/aws_trial_preflight.py
           PINS
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739

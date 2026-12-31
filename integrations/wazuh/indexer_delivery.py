@@ -22,6 +22,7 @@ from integrations.wazuh.remote_ingest import (
 
 MAX_REPLY = 65536
 MAX_BATCH_SECONDS = 120
+MAX_OVERRIDE_SECONDS = 1800
 MAX_BATCH = 100
 
 
@@ -131,12 +132,14 @@ class IndexDelivery:
         finally:
             db.close()
 
-    def deliver(self, client, exporter, limit=MAX_BATCH):
+    def deliver(self, client, exporter, limit=MAX_BATCH, batch_seconds=MAX_BATCH_SECONDS):
         tenant, target = label(client.tenant), client.target
         label(exporter)
         require(type(target) is str and re.fullmatch(r"[0-9a-f]{64}", target)
                 and client.index == index_name(tenant) and type(limit) is int
                 and 1 <= limit <= MAX_BATCH <= MAX_EVENTS, "Invalid index delivery scope")
+        require(type(batch_seconds) is int and MAX_BATCH_SECONDS <= batch_seconds <= MAX_OVERRIDE_SECONDS,
+                "Invalid index delivery deadline")
         scope = (target, tenant, exporter)
         db = self.store.connect()
         try:
@@ -176,7 +179,7 @@ class IndexDelivery:
         finally:
             db.close()
         # Never hold a database transaction while waiting for a remote endpoint.
-        deadline = monotonic() + MAX_BATCH_SECONDS
+        deadline = monotonic() + batch_seconds
         receipts=[]
         for _,event_id,body in rows:
             item=client.deliver(decode(body),deadline)
@@ -209,10 +212,12 @@ def main():
     for key in ("state","endpoint","tenant","exporter","ca","credential-file"):
         p.add_argument("--"+key,required=True)
     p.add_argument("--limit",type=int,default=MAX_BATCH)
+    p.add_argument("--batch-seconds",type=int,default=MAX_BATCH_SECONDS,
+                   help="Bounded delivery deadline, 120–1800 seconds; preserves pending manifest")
     a=p.parse_args()
     try:
         client=Indexer(a.endpoint,a.tenant,a.ca,a.credential_file)
-        print(json.dumps(IndexDelivery(a.state).deliver(client,a.exporter,a.limit),sort_keys=True))
+        print(json.dumps(IndexDelivery(a.state).deliver(client,a.exporter,a.limit,a.batch_seconds),sort_keys=True))
         return 0
     except (IntakeError,OSError,URLError,sqlite3.Error,ValueError):
         print("Indexer delivery failed; pending batch retained.",file=sys.stderr)

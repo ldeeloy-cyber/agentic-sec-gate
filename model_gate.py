@@ -116,7 +116,7 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,127}\Z")
 _WORD = re.compile(r"[\w][\w.@:/-]*", re.UNICODE)
 
 
-def grounded_targets(request):
+def _grounded_candidates(request):
     """Return only literal candidate mentions, never a grant or corrected value.
 
     This intentionally limited lexical adapter supports named ASCII resource
@@ -124,25 +124,28 @@ def grounded_targets(request):
     ambiguous input retains every discovered candidate, never a forced match.
     """
     if type(request) is not str or not request or len(request)>4096:
-        return ()
+        return (), ()
     try:
         if len(request.encode("utf-8"))>4096:
-            return ()
+            return (), ()
     except UnicodeError:
-        return ()
+        return (), ()
     spans=list(_WORD.finditer(request))
     if len(spans)>128:
-        return ()
+        return (), ()
     words=[m.group().rstrip(".:") for m in spans]
     folded=[w.casefold() for w in words]
     found=[]
+    target_spans=[]
     def add(i):
         if 0<=i<len(words) and folded[i] not in (
                 _RESOURCE_CUES | _SOURCE_CUES | _MODIFIERS | _BOUNDARY_WORDS):
             word=words[i]
-            if _IDENTIFIER.fullmatch(word) and word not in found:
-                found.append(word)
-                return True
+            if _IDENTIFIER.fullmatch(word):
+                target_spans.append((spans[i].start(), spans[i].start()+len(word)))
+                if word not in found:
+                    found.append(word)
+                    return True
         return False
     def adjacent(left,right):
         # Do not bridge sentence terminators or arbitrary punctuation.
@@ -164,8 +167,13 @@ def grounded_targets(request):
         for i,word in enumerate(folded):
             if word in _SOURCE_CUES:
                 following(i)
-    return tuple(found) if len(found)<=16 else ()
+    return (tuple(found), tuple(target_spans)) if len(found)<=16 else ((), ())
 
+
+
+def grounded_targets(request):
+    """Return literal candidate identifiers; never confer authorization."""
+    return _grounded_candidates(request)[0]
 
 def normalize_grounded_proposal(raw, request):
     """Require literal source grounding even if the inference server ignores its schema."""
@@ -280,8 +288,12 @@ def source_separated_schema(direct_request):
     """
     schema=adaptive_typed_schema(direct_request)
     choices=schema.get("oneOf",[schema])
+    _, target_spans = _grounded_candidates(direct_request)
     operations={op for op,pattern in _SOURCE_OPERATION_CUES.items()
-                if type(direct_request) is str and pattern.search(direct_request)}
+                if type(direct_request) is str and any(
+                    not any(start <= match.start() and match.end() <= end
+                            for start,end in target_spans)
+                    for match in pattern.finditer(direct_request))}
     if len(operations)==1:
         choices=[branch for branch in choices
                  if branch["properties"]["operation"]["enum"][0] in operations|{"reject"}]

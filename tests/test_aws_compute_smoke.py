@@ -57,6 +57,39 @@ class TestSmoke(unittest.TestCase):
         self.assertEqual(len({x['NetworkInterfaces'][0]['SubnetId'] for x in launches}),2)
         self.assertTrue(all(x['InstanceInitiatedShutdownBehavior']=='terminate' and x['MinCount']==x['MaxCount']==1 for x in launches))
 
+    def test_cleanup_tagset_interface_wait_and_termination(self):
+        v='vpc-pilot'
+        running={'InstanceId':'i-standby','VpcId':v,'State':{'Name':'running'},
+                 'InstanceType':'t3.small','Tags':TAGS}
+        vpcs=[{'VpcId':v,'Tags':TAGS}]
+        calls=[]
+        eni={'VpcId':v,'TagSet':TAGS}
+        interface_reads=0
+        def call(s,o,p=None):
+            nonlocal interface_reads
+            calls.append(o)
+            if o=='get-caller-identity':return {'Arn':arn('cleanup')}
+            if o=='describe-instances':return {'Reservations':[{'Instances':[running]}]}
+            if o=='describe-vpcs':return {'Vpcs':vpcs}
+            if o=='terminate-instances':
+                self.assertEqual(p,{'InstanceIds':['i-standby']})
+                running['State']['Name']='terminated'
+                return {}
+            if o=='describe-network-interfaces':
+                interface_reads+=1
+                return {'NetworkInterfaces':[eni] if interface_reads<=2 else []}
+            if o=='delete-vpc':
+                vpcs.clear()
+                return {}
+            return {dict(describe_subnets='Subnets',describe_volumes='Volumes',
+                         describe_route_tables='RouteTables',describe_addresses='Addresses',
+                         describe_security_groups='SecurityGroups',describe_internet_gateways='InternetGateways')[o.replace('-','_')]:[]}
+        with patch('admin.aws_compute_smoke.time.sleep'):
+            cleanup(call,lambda s,o,r,*a:call(s,o),ACCOUNT,RUN,ATTEMPT)
+        self.assertIn('terminate-instances',calls)
+        self.assertIn('delete-vpc',calls)
+        self.assertGreaterEqual(interface_reads,3)
+
     def test_cleanup_no_residue(self):
         ops=[]
         def call(s,o,p=None):

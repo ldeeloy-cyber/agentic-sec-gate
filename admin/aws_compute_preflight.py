@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 REGION = 'us-east-2'
+AZS = ('us-east-2a', 'us-east-2b')
 AMI = 'ami-0f96abf95aafa8434'
 OWNER = '137112412989'
 TYPES = {'t3.small': 2048, 'm7i-flex.large': 8192}
@@ -60,7 +61,7 @@ def evaluate(call, expected_arn, now):
     offers = call('ec2', 'describe-instance-type-offerings', REGION, '--location-type', 'availability-zone',
                   '--filters', 'Name=instance-type,Values=t3.small,m7i-flex.large')['InstanceTypeOfferings']
     common = available.intersection(*(set(o['Location'] for o in offers if o['InstanceType'] == t) for t in TYPES))
-    require(len(common) >= 2, 'two common standard AZs unavailable')
+    require(set(AZS) <= common, 'configured standard AZ pair unavailable')
     vpcs = call('ec2', 'describe-vpcs', REGION, '--filters', f'Name=tag:AgenticSecGatePilot,Values={TAG}')['Vpcs']
     require(not vpcs, 'existing pilot VPC: clean and investigate before launch')
     return {'status': 'READ_ONLY_PASSED', 'maximum_parallel_hosts': 2, 'required_vcpus': 4,

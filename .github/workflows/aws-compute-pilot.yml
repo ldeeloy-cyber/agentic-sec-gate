@@ -51,9 +51,9 @@ jobs:
           test ! -L admin/aws_private_pair.py
           [[ "$(wc -l < .github/aws-compute-pilot.request)" == 1 ]]
           sha256sum --check --status <<'PINS'
-          cbe2cd0902e86e70158b63aa2041ec0657574ae72e692edb47d3543c7816ade6  admin/aws_compute_preflight.py
-          9428f6bbbd556b391b52df6ce8d2b8703b8720261877e33c70e0fde63980f65c  admin/aws_compute_lifecycle.py
-          1a0eadb4e341f1b3ea4587d1dc51019bf167c4025b326835f25846c59bcba21e  admin/aws_compute_smoke.py
+          58ee87cb8cf959fd1fa4136d90e54b4303bf3df8380ddcb8a78f6cfe9d4a0b5b  admin/aws_compute_preflight.py
+          b3501dd429c1bf21a86da4adea4e156490cd369eaa2d6fb43bbb6016d162d247  admin/aws_compute_lifecycle.py
+          889671886a0d42d05e3f7f3cbac673b5ec0bf79bf2b501f4c409833086cb666d  admin/aws_compute_smoke.py
           2699eb3c493b10155738504927e00799174286f7d8a05f3071efccdcd90a2f3c  admin/aws_ha_pair.py
           f1a054137d0c18cbd8dec845389968f2273454f537dc56ac88be8c9d120186ed  admin/aws_private_pair.py
           PINS

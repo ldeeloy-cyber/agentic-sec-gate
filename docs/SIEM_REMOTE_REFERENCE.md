@@ -144,7 +144,11 @@ The target-bound SQLite ledger is separate from the offline-copy ledger:
 a local COPY_VERIFIED acknowledgment cannot advance the index cursor. The
 pending batch and projection digests are persisted before network I/O; retry
 reuses the same event IDs and ordered batch, even if the requested limit
-changes. The destination identity includes configured origin, CA digest and
+changes. The default deadline is 120 seconds. If a pending batch repeatedly
+exceeds that budget, rerun the same target and exporter with
+`--batch-seconds 180` (integer range 120–1800); increasing the deadline
+does not change the stored manifest, skip read-back, or authorize extra
+events. Smaller `--limit` values apply only to new batches. The destination identity includes configured origin, CA digest and
 tenant index; a changed identity starts a distinct cursor, which may replay
 already indexed events safely. `PUT /{index}/_create/{id}` is create-only;
 a 409 is accepted only for a version conflict and only if authenticated GET
@@ -231,7 +235,17 @@ conflicting unverified object, expired pending request, or missing/shortened
 retention is a fail-closed condition requiring operator investigation. Authorized
 retention extension does not change the receipt identity. No automated delete,
 retention reduction, bucket administration, or cross-tenant permissions are
-needed by the delivery process. Bucket creation, versioning, Object Lock,
+needed by the delivery process. A changed retention profile is a new target
+cursor but currently shares deterministic object keys in the same bucket.
+Do not retry a new profile over existing shorter-locked keys or change
+`--limit` to bypass a pending manifest. Keep the original profile and receipt
+pins for re-verification until its pending work is resolved. For a new
+retention policy, use a separately approved new bucket/target (same tenant,
+distinct least-privilege credentials and target identity), preserve the old
+bucket and its receipts, and verify the new immutable projection before
+cutover; no automatic overwrite, retention shortening, or deletion. An
+in-place same-bucket profile migration is not supported by this reference.
+Bucket creation, versioning, Object Lock,
 retention policy, TLS and per-tenant storage credentials are operator duties.
 
 The CI lab uses historical checksum-pinned MinIO server/client binaries only

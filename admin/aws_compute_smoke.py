@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 import time
-from admin.aws_compute_preflight import REGION, TAG, require, evaluate, cli as read_cli
+from admin.aws_compute_preflight import REGION, TAG, AZS, require, evaluate, cli as read_cli
 from admin.aws_compute_lifecycle import inventory, tagged
 from admin.aws_ha_pair import initial_pair
 from admin.aws_private_pair import siem_pair, peer_rule
@@ -19,7 +19,6 @@ TAG_KEY='AgenticSecGatePilot'
 VPC_CIDR='10.177.0.0/24'
 SUBNETS=('10.177.0.0/26','10.177.0.64/26')
 FILTER=[{'Name':'tag:'+TAG_KEY,'Values':[TAG]}]
-AZS=('us-east-2a','us-east-2b')
 ROLES={'provision':'Provision','operator':'Operator','cleanup':'Cleanup'}
 
 def api(service,operation,params=None):
@@ -42,7 +41,8 @@ def tags(kind):
 
 def list_resources(call,op,key):
     rows=call('ec2',op,{'Filters':FILTER})[key]
-    require(type(rows) is list and all(tagged(r) for r in rows),'untagged resource')
+    field = 'TagSet' if op == 'describe-network-interfaces' else 'Tags'
+    require(type(rows) is list and all(tagged(r, field) for r in rows),'untagged resource')
     return rows
 
 def hosts(call):

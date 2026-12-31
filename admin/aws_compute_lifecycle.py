@@ -96,9 +96,13 @@ def verify_pair(nodes, previous_writer_terminated=False):
         require(previous_writer_terminated is True and 'ha-primary' not in nodes, 'old writer not fenced')
     return True
 
-def tagged(resource):
-    tags = resource.get('Tags', [])
-    return sum(t.get('Key') == TAG_KEY and t.get('Value') == TAG for t in tags) == 1
+def tagged(resource, field='Tags'):
+    # DescribeNetworkInterfaces uses TagSet, unlike other EC2 responses.
+    tags = resource.get(field, [])
+    if not isinstance(tags, list) or not all(isinstance(t, dict) for t in tags):
+        return False
+    matches = [t for t in tags if t.get('Key') == TAG_KEY]
+    return len(matches) == 1 and matches[0].get('Value') == TAG
 
 def inventory(call, expected_arn):
     """Redacted exact-tag inventory. A nonempty result is never cleanup success."""
@@ -118,7 +122,8 @@ def inventory(call, expected_arn):
     rows = {}
     for k, (op, key, limit) in categories.items():
         raw = call('ec2', op, REGION, *filt)[key]
-        require(type(raw) is list and len(raw) <= limit and all(tagged(r) for r in raw), 'inventory outside authorized scope: '+k)
+        field = 'TagSet' if k == 'interfaces' else 'Tags'
+        require(type(raw) is list and len(raw) <= limit and all(tagged(r, field) for r in raw), 'inventory outside authorized scope: '+k)
         rows[k] = raw
     instances = call('ec2', 'describe-instances', REGION, *filt)['Reservations']
     hosts = [i for r in instances for i in r['Instances']]

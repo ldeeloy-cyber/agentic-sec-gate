@@ -2,7 +2,7 @@
 import tempfile
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from integrations.wazuh import indexer_delivery as ix
 from integrations.wazuh.delivery import Delivery, read_copy, publish
@@ -53,6 +53,33 @@ class IndexerTests(unittest.TestCase):
         self.assertEqual(result["event_count"],1)
         self.assertEqual(d.deliver(c,"workload")["status"],"UP_TO_DATE")
         self.assertEqual(len(c.docs),3)
+
+    def test_pending_manifest_recovers_with_bounded_deadline(self):
+        self.store.accept("alpha","workload",canonical({"schema_version":1,"events":events(4,97)}))
+        now=[0.0]
+        class SlowIndexer(SyntheticIndexer):
+            def deliver(self,row,deadline):
+                now[0]+=0.7
+                if now[0]>=deadline: raise IntakeError("deadline")
+                self.docs.setdefault(row["id"],row)
+                now[0]+=0.7
+                if now[0]>=deadline: raise IntakeError("deadline")
+                return super().deliver(row,deadline)
+        c=SlowIndexer()
+        d=ix.IndexDelivery(self.root)
+        with patch.object(ix,"monotonic",side_effect=lambda:now[0]):
+            with self.assertRaises(IntakeError):
+                d.deliver(c,"workload")
+            self.assertLess(len(c.docs),100)
+            with self.assertRaises(IntakeError):
+                d.deliver(c,"workload",1)
+            report=d.deliver(c,"workload",1,batch_seconds=180)
+            self.assertEqual(report["event_count"],100)
+            self.assertEqual(len(c.docs),100)
+            self.assertEqual(d.deliver(c,"workload")["status"],"UP_TO_DATE")
+            for invalid in (119,1801,True,120.5):
+                with self.assertRaises(IntakeError):
+                    d.deliver(c,"workload",batch_seconds=invalid)
 
     def test_scope_destination_and_copy_cursor_are_distinct(self):
         spool=self.root/"spool"; dest=self.root/"dest"

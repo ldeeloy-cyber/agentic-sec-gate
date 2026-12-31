@@ -33,6 +33,13 @@ class LabBudgetTests(unittest.TestCase):
         self.assertNotIn('"credits_usd"',json.dumps(report))
         self.assertEqual(len(report["plan_sha256"]),64)
 
+    def test_disk_floor_scales_with_aggregate_hours(self):
+        for gib_hours in (128,255):
+            with self.assertRaises(budget.BudgetError):
+                budget.evaluate(PLAN|{"usage":PLAN["usage"]|{"gp3_gib_hours":gib_hours}},METADATA,NOW)
+        report=budget.evaluate(PLAN|{"usage":PLAN["usage"]|{"gp3_gib_hours":256}},METADATA,NOW)
+        self.assertEqual(report["status"],"OFFLINE_ESTIMATE_WITHIN_CAP")
+
     def test_one_cycle(self):
         report=budget.evaluate(PLAN|{"cycles":1},METADATA,NOW)
         self.assertEqual(report["estimated_reservation_usd"],"2.19")

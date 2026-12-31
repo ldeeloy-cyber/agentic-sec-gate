@@ -616,7 +616,7 @@ def _main() -> int:
         sarif_path = Path(args.sarif)
         sarif_path.parent.mkdir(parents=True, exist_ok=True)
         sarif_payload = build_sarif(all_findings, active_rules)
-        sarif_path.write_text(json.dumps(sarif_payload, indent=2), encoding="utf-8")
+        sarif_path.write_text(json.dumps(sarif_payload, separators=(",", ":")), encoding="utf-8")
         print(f"[agentic-sec-gate] SARIF 2.1.0 report written to: {args.sarif}")
 
     if args.ai_bom:

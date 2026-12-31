@@ -64,6 +64,16 @@ class TestPreflight(unittest.TestCase):
     def test_one_zone(self):
         self.fixture['describe-instance-type-offerings']['InstanceTypeOfferings'].pop()
         with self.assertRaises(ValueError): self.run_gate()
+    def test_two_common_but_wrong_configured_zones(self):
+        for z in self.fixture['describe-availability-zones']['AvailabilityZones']:
+            if z['ZoneName'] == 'us-east-2b':
+                z['ZoneName'] = 'us-east-2c'
+        for offer in self.fixture['describe-instance-type-offerings']['InstanceTypeOfferings']:
+            if offer['Location'] == 'us-east-2b':
+                offer['Location'] = 'us-east-2c'
+        with self.assertRaisesRegex(ValueError, 'configured standard AZ pair unavailable'):
+            self.run_gate()
+
     def test_orphan_vpc(self):
         self.fixture['describe-vpcs']['Vpcs']=[{}]
         with self.assertRaises(ValueError): self.run_gate()

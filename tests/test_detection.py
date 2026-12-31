@@ -61,6 +61,36 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(a["runs"][0]["results"][0]["partialFingerprints"],
                          b["runs"][0]["results"][0]["partialFingerprints"])
 
+    def test_compact_sarif_producer_to_dashboard(self):
+        import subprocess
+        import sys
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            work=Path(tmp)
+            fixture=work/"fixture.py"
+            fixture.write_text("allow_shell = True\n"*2291,encoding="utf-8")
+            sarif=work/"results.sarif"
+            scan=subprocess.run([sys.executable,str(root/"scanner.py"),"--path",
+                                 str(fixture),"--mode","audit","--sarif",str(sarif)],
+                                cwd=work,capture_output=True,text=True)
+            self.assertEqual(scan.returncode,0,scan.stderr)
+            raw=json.loads(sarif.read_text(encoding="utf-8"))
+            results=raw["runs"][0]["results"]
+            self.assertEqual(len(results),2291)
+            self.assertTrue(all(set(x["partialFingerprints"])==
+                                {"agenticSecGate/v1","agenticSecGate/v2"} for x in results))
+            self.assertLess(sarif.stat().st_size,2_000_000)
+            report=work/"governance.json"
+            report.write_text(json.dumps({"schema_version":1,"status":"PASSED",
+                "counts":{"HIGH":0,"MEDIUM":0},"risk_score":0,
+                "agent_count":0,"identity_count":0,"tool_count":0}),encoding="utf-8")
+            html=work/"dashboard.html"
+            dash=subprocess.run([sys.executable,str(root/"dashboard.py"),
+                                 "--sarif",str(sarif),"--governance",str(report),"--output",str(html)],
+                                cwd=work,capture_output=True,text=True)
+            self.assertEqual(dash.returncode,0,dash.stderr)
+            self.assertIn("2291",html.read_text(encoding="utf-8"))
+
     def test_v2_fingerprint_stable_with_unrelated_line_insertion(self):
         a = self.scan("allow_shell = True\n")
         b = self.scan("# comment\n\nvalue = 1\nallow_shell   =   True\n")

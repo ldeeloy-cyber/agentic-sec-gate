@@ -78,6 +78,22 @@ class TestLifecycle(unittest.TestCase):
     def test_eip_not_authorized(self):
         f=copy.deepcopy(FIXTURE);f['describe-addresses']['Addresses']=[{'Tags':TAGS}]
         with self.assertRaises(ValueError):self.inv(f)
+    def test_interface_tagset_and_scope(self):
+        f=copy.deepcopy(FIXTURE)
+        f['describe-vpcs']['Vpcs']=[{'VpcId':'vpc-pilot','Tags':TAGS}]
+        interface={'VpcId':'vpc-pilot','TagSet':TAGS}
+        f['describe-network-interfaces']['NetworkInterfaces']=[interface]
+        self.assertEqual(self.inv(f)['counts']['interfaces'],1)
+        for invalid in ({'VpcId':'vpc-pilot','Tags':TAGS},
+                        {'VpcId':'vpc-pilot','TagSet':[]},
+                        {'VpcId':'vpc-pilot','TagSet':TAGS+[{'Key':TAG_KEY,'Value':'other'}]},
+                        {'VpcId':'vpc-other','TagSet':TAGS}):
+            f['describe-network-interfaces']['NetworkInterfaces']=[invalid]
+            with self.assertRaises(ValueError):
+                self.inv(f)
+        f['describe-network-interfaces']['NetworkInterfaces']=[]
+        self.assertEqual(self.inv(f)['counts']['interfaces'],0)
+
     def test_terminated_not_residue(self):
         f=copy.deepcopy(FIXTURE)
         f['describe-instances']['Reservations']=[{'Instances':[{'Tags':TAGS,'State':{'Name':'terminated'},'InstanceType':'t3.small'}]}]

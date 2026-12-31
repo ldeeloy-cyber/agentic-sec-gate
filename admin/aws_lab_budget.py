@@ -93,7 +93,8 @@ def evaluate(plan, metadata, now=None):
     # can be valid for network or IPv4, but not the complete planned topology.
     require(usage["ha_t3_small_hours"] >= 3
             and usage["siem_m7i_flex_large_hours"] >= 2
-            and usage["gp3_gib_hours"] >= 3*16 + 2*40
+            and usage["gp3_gib_hours"] >= (usage["ha_t3_small_hours"] * 16
+                                          + usage["siem_m7i_flex_large_hours"] * 40)
             and usage["s3_standard_gb_months"] >= 1
             and usage["s3_tier1_requests"] >= 1
             and usage["s3_tier2_requests"] >= 1)
