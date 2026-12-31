@@ -18,7 +18,7 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-from enterprise_runtime import fingerprint, PostgresLedger
+from enterprise_runtime import fingerprint, PostgresLedger, FederatedRuntime
 from gate_core import GateError
 from integrations.community.lab_credentials import memory_credentials, private_pgpass
 from integrations.community.postgres_ha_probe import Endpoint, probe
@@ -69,11 +69,12 @@ def cert(root,name,host):
     return public,private
 
 
-def fence_and_promote(primary,standby,old_writer_denied,new_writer_ready,check):
+def fence_and_promote(primary,standby,old_writer_denied,new_writer_ready,check,during_fence):
     """Disposable lab fence. Never promote while the old writer appears live."""
     command(["docker","kill","--signal","KILL",primary])
     check("old_writer_stopped",command(["docker","inspect","-f","{{.State.Running}}",primary])=="false"
           and old_writer_denied())
+    during_fence()
     command(["docker","exec","-u","postgres",standby,"pg_ctl","-D",DATA,"promote","-w","-t","20"],timeout=30)
     wait_for(new_writer_ready,"Standby promotion")
 
@@ -180,13 +181,26 @@ def run(root,cred_root):
                  and query("SHOW synchronous_commit;",pa)=="remote_apply","Synchronous remote application")
         check("synchronous_remote_apply",True)
         principal="spire-finance";p=fingerprint(principal);a=fingerprint(PROPOSAL)
-        grant1,grant2,grant3,nonce1,nonce2=[secrets.token_hex(32) for _ in range(5)]
+        grant1,grant2,grant3,nonce1=[secrets.token_hex(32) for _ in range(4)]
         query("INSERT INTO agentic.claim_limits(principal,max_claims,window_seconds) VALUES ('"+p+"',2,600);",pa)
         for grant in (grant1,grant2,grant3):
             query("INSERT INTO agentic.grants(id,principal,proposal,expires_at) VALUES ('"+grant+"','"+p+"','"+a+"',now()+interval '10 minutes');",pa)
         ledger=PostgresLedger(psql,penv["agentic_worker"])
         check("uncertain_claim_committed",ledger.claim(grant1,principal,PROPOSAL,nonce1))
-        check("completed_grant_committed",ledger.claim(grant2,principal,PROPOSAL,nonce2) and ledger.complete(grant2,nonce2))
+        # Keep authentication and policy synthetic, exercise the real dispatch and ledger.
+        class Identity:
+            def authenticate(self,mount,jwt):
+                return principal
+        class Policy:
+            def allow(self,actor,proposal):
+                return actor==principal and proposal==PROPOSAL
+        pins={k:secrets.token_hex(32) for k in ("spire","keycloak")}
+        def dispatch(db,grant):
+            runtime=FederatedRuntime(Identity(),Policy(),db,pins)
+            return runtime.dispatch({"issuer":"spire","jwt":"synthetic","grant":grant,
+                                     "proposal":PROPOSAL},pins["spire"])
+        check("completed_grant_committed",dispatch(ledger,grant2)==
+              {"status":"ALLOW","result":{"synthetic_balance":1000}})
         check("shared_quota_enforced",not ledger.claim(grant3,principal,PROPOSAL,secrets.token_hex(32)))
         check("stop_committed",query("SELECT agentic.stop_runtime();",penv["agentic_operator"])=="t")
         def snapshot(env):
@@ -205,10 +219,16 @@ def run(root,cred_root):
         check("standby_read_only",denied("SELECT agentic.stop_runtime();",senv["agentic_operator"]))
         # The old writer is killed and independently observed stopped BEFORE any
         # promotion. This is disposable container fencing, not a production quorum.
+        def during_fence():
+            check("dispatch_closed_while_fenced",dispatch(ledger,grant3)==
+                  {"status":"ERROR","reason":"dependency_or_request_rejected"})
+            check("no_standby_mutation_during_gap",snapshot(sa)==expected)
         fence_and_promote(primary,standby,lambda:denied("SELECT 1;",pa),
-                          lambda:query("SELECT pg_is_in_recovery();",sa)=="f",check)
+                          lambda:query("SELECT pg_is_in_recovery();",sa)=="f",check,during_fence)
         check("promoted_state_exact",snapshot(sa)==expected)
         new=PostgresLedger(psql,senv["agentic_worker"])
+        check("dispatch_denies_after_promotion",all(dispatch(new,g)==
+              {"status":"DENY","reason":"grant_unavailable"} for g in (grant1,grant2,grant3)))
         check("uncertain_replay_denied",not new.claim(grant1,principal,PROPOSAL,secrets.token_hex(32)))
         check("completed_replay_denied",not new.claim(grant2,principal,PROPOSAL,secrets.token_hex(32)))
         check("new_claim_denied_after_stop",not new.claim(grant3,principal,PROPOSAL,secrets.token_hex(32)))

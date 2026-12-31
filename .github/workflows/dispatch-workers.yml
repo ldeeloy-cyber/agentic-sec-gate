@@ -1,0 +1,19 @@
+name: Disposable worker outage
+'on':
+  push:
+    branches: ['release/v3.1-integrated-candidate']
+    paths: ['admin/dispatch_probe.py', 'admin/kind_dispatch.sh', '.github/workflows/dispatch-workers.yml', 'enterprise_runtime.py']
+permissions:
+  contents: read
+jobs:
+  worker-loss:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/tools" GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org go install sigs.k8s.io/kind@v0.27.0
+          PATH="$RUNNER_TEMP/tools:$PATH" bash admin/kind_dispatch.sh
