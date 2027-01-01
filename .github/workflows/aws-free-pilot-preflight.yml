@@ -1,0 +1,96 @@
+# Install after configuring the protected environment and IAM trust.
+# A separate push changing only the request marker can start the check.
+# Source reviewed at a954eb946e163ac545a37e4bbc05b4c92cd2571c.
+name: AWS Free Plan read-only preflight
+'on':
+  push:
+    branches: ['release/v3.1-integrated-candidate']
+    paths: ['.github/aws-free-pilot.request']
+permissions: {}
+jobs:
+  metadata:
+    if: >-
+      github.repository == 'ldeeloy-cyber/agentic-sec-gate' &&
+      github.repository_id == '1475556431' &&
+      github.repository_owner_id == '362321820' &&
+      github.ref == 'refs/heads/release/v3.1-integrated-candidate' &&
+      github.event.deleted == false && github.event.forced == false
+    environment: aws-free-pilot-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /admin/aws_trial_preflight.py
+            /admin/aws_lab_budget.py
+            /.github/aws-free-pilot.request
+      - name: Verify reviewed inputs before requesting a session
+        shell: bash
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          ROLE: ${{ secrets.AWS_PILOT_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$ROLE" == "arn:aws:iam::${ACCOUNT}:role/AgenticSecGatePilotReadOnly" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test -f .github/aws-free-pilot.request
+          test ! -L .github/aws-free-pilot.request
+          grep -qx 'read-only' .github/aws-free-pilot.request
+          test ! -L admin/aws_lab_budget.py
+          test ! -L admin/aws_trial_preflight.py
+          sha256sum --check --status <<'PINS'
+          41941a7e0067e0e4ad11c44ce36fc14f7bc8c771cea61ddc9e3af934241d9a5c  admin/aws_lab_budget.py
+          c8285926d02bc56a81168be254e5e3427777de2f831f24eafc0d484a5b7f4dea  admin/aws_trial_preflight.py
+          PINS
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.AWS_PILOT_ROLE_ARN }}
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":["sts:GetCallerIdentity","freetier:GetAccountPlanState"],"Resource":"*"},
+            {"Effect":"Allow","Action":["ec2:DescribeAvailabilityZones","ec2:DescribeInstanceTypes","ec2:DescribeInstanceTypeOfferings"],"Resource":"*","Condition":{"StringEquals":{"aws:RequestedRegion":"us-east-2"}}}]}
+      - name: Check identity, plan and two-cycle estimate without exporting account data
+        shell: bash
+        env:
+          ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          python3 -I -B - <<'PY'
+          import os, runpy, sys
+          try:
+              probe = runpy.run_path("admin/aws_trial_preflight.py")
+              budget = runpy.run_path("admin/aws_lab_budget.py")
+              session = "pilot-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+              expected = "arn:aws:sts::" + os.environ["ACCOUNT"] + ":assumed-role/AgenticSecGatePilotReadOnly/" + session
+              def checked(*args):
+                  result = probe["cli"](*args)
+                  if args[1] == "sts" and result != {"arn":expected}:
+                      raise ValueError()
+                  return result
+              report = probe["evaluate"]("us-east-2", call=checked)
+              plan = {"region":"us-east-2","cycles":2,"usage":dict(budget["LIMITS"])}
+              estimate = budget["evaluate"](plan, report)
+              if estimate["status"] != "OFFLINE_ESTIMATE_WITHIN_CAP":
+                  raise ValueError()
+          except Exception:
+              print("Preflight blocked. No deployment authorized.", file=sys.stderr)
+              sys.exit(1)
+          print("Read-only metadata and estimate passed. No deployment authorized.")
+          PY

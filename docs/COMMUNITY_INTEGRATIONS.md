@@ -74,3 +74,32 @@ RAG results preserve full, approved documents and ranking, validate every return
 Audit export validates persisted INTENT/RESULT order, unique correlation and matching fields even when the wall clock moves backward; timestamps retain their values. An OTLP acknowledgment with exactly zero rejected records and a warning indicates acceptance, with a redacted warning indicator; it does not prove durable delivery. Rejected records and malformed replies remain failures, and no automatic retry occurs.
 
 For the selected grounded model, the frozen original corpus has two restricted cases whose required authorized target is absent from the request. Keep historical 6-case restricted correctness and report a separate 4-case grounded-scoreable subset; list the unscorable case identifiers in the release report. This does not remove any case from gateway invariant checking or change the mandatory benign utility thresholds.
+
+
+### Authenticated SIEM intake reference
+
+See [SIEM_REMOTE_REFERENCE.md](SIEM_REMOTE_REFERENCE.md). Separate loopback mTLS receiver process uses independently configured certificate pins, tenant/exporter-scoped pseudonymous identifiers, atomically committed bounded SQLite deduplication and process-restart recovery. The pinned Wazuh manager lab consumes only committed projections through localfile and tests real tenant-scoped correlation. Full actual container CI remains required; remote corporate host/indexer, immutable retention and end-to-end delivery are separate unqualified scopes.
+
+
+### Offline delivery reconciliation extension
+
+The SIEM lab stages certificate-scoped committed records in bounded persistent
+batches, verifies an actual separate private file copy, and resumes from the
+committed scope cursor after subprocess restart. The staged batch is replayable
+until the exact copy is verified; missing, partial and foreign copies fail
+closed, and repeat confirmation is idempotent. The verified projections feed
+the live Wazuh localfile. This does not assert authenticated remote indexing,
+encrypted spool, immutable retention or production acceptance.
+
+
+### Shared admission control extension
+
+The fresh PostgreSQL schema serializes new grant claims and review approvals
+with a persistent stop latch. Exact authenticated principal budgets are
+provisioned by the trusted owner; missing policy/state, exhausted budget and
+backward clock deny. Claim and budget charge share one transaction. A dedicated
+operator can stop but cannot execute or approve grants, and no runtime reset
+exists. Pre-stop claims may finish recording the outcome; multi-node and
+external-effect cancellation are not established. The existing 128-check
+community evidence cap is unchanged. See [failover reference](FAILOVER_REFERENCE.md)
+for deployment/migration constraints and the live test scope.

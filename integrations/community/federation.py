@@ -234,19 +234,27 @@ def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check,distributed=
     kc=Path(kc).resolve()
     import_dir=kc.parent.parent/"data"/"import"
     import_dir.mkdir(parents=True,exist_ok=True)
+    # The existing import is a disposable synthetic realm; never let other
+    # local users read it or follow a preexisting realm file.
+    import_dir.chmod(0o700)
     client_a=secrets.token_urlsafe(32); client_b=secrets.token_urlsafe(32); runtime_key=secrets.token_urlsafe(32)
+    dashboard_a=secrets.token_urlsafe(32); dashboard_b=secrets.token_urlsafe(32); introspection_key=secrets.token_urlsafe(32)
     def client(name,credential,audience):
         return {"clientId":name,"enabled":True,"protocol":"openid-connect",
                 "publicClient":False,"secret":credential,"serviceAccountsEnabled":True,
                 "standardFlowEnabled":False,"directAccessGrantsEnabled":False,
                 "protocolMappers":[{"name":"vault-audience","protocol":"openid-connect",
                   "protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":audience,
-                   "access.token.claim":"true","id.token.claim":"false"}}]}
+                   "access.token.claim":"true","id.token.claim":"false","introspection.token.claim":"true"}}]}
     realm=import_dir/"agentic-realm.json"
-    realm.write_text(json.dumps({"realm":"agentic","enabled":True,"sslRequired":"all",
+    fd=os.open(realm,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w",encoding="utf-8") as file:
+        json.dump({"realm":"agentic","enabled":True,"sslRequired":"all",
         "accessTokenLifespan":120,"clients":[client("finance",client_a,"agentic-vault"),
-                                           client("other",client_b,"agentic-vault"),client("finance-runtime",runtime_key,"agentic-runtime")]}))
-    realm.chmod(0o600)
+                                           client("other",client_b,"agentic-vault"),client("finance-runtime",runtime_key,"agentic-runtime"),
+                                           client("dashboard-finance",dashboard_a,"agentic-dashboard"),
+                                           client("dashboard-other",dashboard_b,"agentic-dashboard"),
+                                           client("agentic-dashboard",introspection_key,"agentic-dashboard")]},file)
     p=port()
     issuer=f"https://127.0.0.1:{p}/realms/agentic"
     ctx=ssl.create_default_context(cafile=str(cert))
@@ -283,5 +291,11 @@ def keycloak_lab(root,kc,api,admin,base,cert,key,first,second,check,distributed=
             if distributed:
                 runtime_role(api,admin,"keycloak",{"bound_claims":{"azp":"finance-runtime"}})
                 distributed("keycloak",login("finance-runtime",runtime_key),jwt)
+            # Separate audience and confidential introspection client. Each
+            # credential and token exists only in this disposable lab.
+            from dashboard_idp_lab import acceptance as dashboard_acceptance
+            after_shutdown=dashboard_acceptance(path,issuer,cert,introspection_key,
+                login("dashboard-finance",dashboard_a),login("dashboard-other",dashboard_b),jwt,check)
+        after_shutdown()
     finally:
         realm.unlink(missing_ok=True)

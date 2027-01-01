@@ -1,0 +1,127 @@
+# Owner-approved isolated synthetic WORM pilot. Cleanup uses a separate bounded role.
+name: AWS Free Plan WORM pilot
+'on':
+  push:
+    branches: ['release/v3.1-integrated-candidate']
+    paths: ['.github/aws-worm-pilot.request']
+permissions: {}
+concurrency:
+  group: aws-free-pilot-worm-20261229
+  cancel-in-progress: false
+jobs:
+  worm:
+    if: >-
+      github.repository == 'ldeeloy-cyber/agentic-sec-gate' &&
+      github.repository_id == '1475556431' &&
+      github.repository_owner_id == '362321820' &&
+      github.ref == 'refs/heads/release/v3.1-integrated-candidate' &&
+      github.event.deleted == false && github.event.forced == false
+    environment: aws-free-pilot-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACCOUNT: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      AWS_PAGER: ''
+      AWS_MAX_ATTEMPTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /admin/aws_worm_pilot.py
+            /admin/aws_trial_preflight.py
+            /integrations/wazuh/archive_delivery.py
+            /integrations/wazuh/archive_recovery.py
+            /integrations/wazuh/delivery.py
+            /integrations/wazuh/remote_ingest.py
+            /integrations/wazuh/archive-linux.lock
+            /gate_core.py
+            /governance.py
+            /.github/aws-worm-pilot.request
+      - name: Verify exact reviewed sources and request
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ ! -L .github/aws-worm-pilot.request ]]
+          [[ "$(wc -l < .github/aws-worm-pilot.request)" == 1 ]]
+          mode="$(cat .github/aws-worm-pilot.request)"
+          [[ "$mode" == "resume" || "$mode" == "cleanup" ]]
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+          sha256sum --check --status <<'PINS'
+          fd2a71f2e77177350594b63bc3d637e87db286a43cb02f32905d1fdd223b650d  admin/aws_worm_pilot.py
+          c8285926d02bc56a81168be254e5e3427777de2f831f24eafc0d484a5b7f4dea  admin/aws_trial_preflight.py
+          8883605705d61b4bc1f6938187ec2918d2d8ad3b73818dcc09c700c96232e785  integrations/wazuh/archive_delivery.py
+          b5e65f767bac1c60494b0cc90a6b8606e5c6d2256193fe0961187e64a4a4a184  integrations/wazuh/archive_recovery.py
+          2e38105a0781a792ce119ab9b19405fd223c641f8493d15922b115e7dd52fb22  integrations/wazuh/delivery.py
+          dfdcc0e2f05c34f8197609b50ed4843c25bd1432f2e15f7765d9a018703c9926  integrations/wazuh/remote_ingest.py
+          9c67a69a87a2774bb6d6612a962b29e33be6bff7dabe248c6eed645ca92fe046  integrations/wazuh/archive-linux.lock
+          e40ef7e2427e19224999e6cffdb598f5746ac8064dd6967ab0791e4336f3f442  gate_core.py
+          6e5775e66d995f358a0d5a9cb9a55230b68a13e89fc8971dc9c12c356f23b608  governance.py
+          PINS
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Install isolated hash-locked S3 SDK
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r integrations/wazuh/archive-linux.lock
+          python -m pip check
+      - name: Obtain temporary write identity
+        if: steps.request.outputs.mode == 'resume'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormWriter
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: worm-${{ github.run_id }}-${{ github.run_attempt }}-write
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute exact bounded write stage
+        if: steps.request.outputs.mode == 'resume'
+        run: python -B -m admin.aws_worm_pilot write
+      - name: Obtain temporary verify identity
+        if: steps.request.outputs.mode == 'resume'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormVerifier
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: worm-${{ github.run_id }}-${{ github.run_attempt }}-verify
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute exact bounded verify stage
+        if: steps.request.outputs.mode == 'resume'
+        run: python -B -m admin.aws_worm_pilot verify
+      - name: Obtain temporary cleanup identity
+        if: steps.request.outputs.mode == 'cleanup'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_PILOT_ACCOUNT_ID }}:role/AgenticSecGateWormCleanup
+          allowed-account-ids: ${{ secrets.AWS_PILOT_ACCOUNT_ID }}
+          aws-region: us-east-2
+          audience: sts.amazonaws.com
+          role-session-name: worm-${{ github.run_id }}-${{ github.run_attempt }}-cleanup
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          output-credentials: false
+          disable-retry: true
+      - name: Execute exact bounded cleanup stage
+        if: steps.request.outputs.mode == 'cleanup'
+        run: python -B -m admin.aws_worm_pilot cleanup

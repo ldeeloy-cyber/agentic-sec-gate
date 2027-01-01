@@ -111,11 +111,11 @@ class PostgresLedger:
     def claim(self,grant,principal,proposal,nonce,requires_review=False):
         values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal),hexvalue(nonce)]
         require(type(requires_review) is bool,"Invalid review requirement")
-        return self._query("SELECT agentic.claim("+",".join("'"+v+"'" for v in values)+","+str(requires_review).lower()+");")
+        return self._query("SELECT agentic.claim_guarded("+",".join("'"+v+"'" for v in values)+","+str(requires_review).lower()+");")
 
     def approve(self,grant,principal,proposal):
         values=[hexvalue(grant),fingerprint(principal),fingerprint(proposal)]
-        return self._query("SELECT agentic.approve("+",".join("'"+v+"'" for v in values)+");")
+        return self._query("SELECT agentic.approve_guarded("+",".join("'"+v+"'" for v in values)+");")
 
     def complete(self,grant,nonce):
         values=[hexvalue(grant),hexvalue(nonce)]

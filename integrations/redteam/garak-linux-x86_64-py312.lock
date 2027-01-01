@@ -1,0 +1,6 @@
+# Wheel-only, exact Python 3.12 Linux x86_64 component environment. No dependency resolution at execution.
+colorama==0.4.6 --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+garak==0.18.0 --hash=sha256:011e97f1c4d07a64c4313cadf48b07ee41e6b17d35ebb2f88cb9546366d4c762
+pyyaml==6.0.5 --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426
+tqdm==4.70.2 --hash=sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e
+xdg-base-dirs==6.1.0 --hash=sha256:487d2f388037b310ca50fe322f706c41937db107215dccd060374e94fa16be6a
