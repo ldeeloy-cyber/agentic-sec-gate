@@ -72,6 +72,9 @@ jobs:
           summary='{} | scanned={} | findings={} | sensitive changes={}'.format(
               expected[code],result.get('scanned',0),len(result.get('findings',[])),len(result.get('sensitive_changes',[])))
           print(summary)
+          # Limit the log to identifiers and locations. No source snippets.
+          for item in result.get("findings",[])[:100]:
+              print("GATE_LOCATION "+json.dumps({k:item[k] for k in ("severity","rule_id","file","line")},ensure_ascii=True))
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
               print(summary+'  ',file=out)
           PY
