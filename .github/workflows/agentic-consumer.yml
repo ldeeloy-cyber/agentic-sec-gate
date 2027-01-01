@@ -1,0 +1,97 @@
+name: Agentic consumer
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: ['integration/consumer-ci-310a1']
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: Agentic trusted scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ldeeloy-cyber/agentic-sec-gate
+          ref: 6b7a468a947b3bf3dd6da0f7f02544aceb6ce03e
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prepare fixed policy and pinned dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C engine rev-parse HEAD)" = 6b7a468a947b3bf3dd6da0f7f02544aceb6ce03e
+          echo 'PyYAML==6.0.5 --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426' > "$RUNNER_TEMP/gate.lock"
+          python -m pip install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/gate.lock"
+          echo 'fail_on: [HIGH, CRITICAL]' > "$RUNNER_TEMP/gate.yml"
+      - name: Fetch candidate as Git objects only
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$BASE" =~ ^[a-f0-9]{40}$ && "$HEAD" =~ ^[a-f0-9]{40}$ ]]
+          git init --bare -q "$RUNNER_TEMP/objects"
+          git -C "$RUNNER_TEMP/objects" -c credential.helper='!gh auth git-credential' fetch \
+            --no-tags --no-recurse-submodules "https://github.com/$GITHUB_REPOSITORY.git" \
+            "$BASE:refs/gate/base" "refs/pull/$PR_NUMBER/head:refs/gate/head"
+          test "$(git -C "$RUNNER_TEMP/objects" rev-parse refs/gate/head)" = "$HEAD"
+      - name: Enforce and verify exit codes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          engine="$PWD/engine/trusted_scan.py"
+          cd "$RUNNER_TEMP"
+          scan() {
+            local code=0
+            python -E -s "$engine" --repo "$1" --base-ref "$2" --head-ref "$3" --policy gate.yml > result.json || code=$?
+            python -I - "$code" <<'PY' || return 99
+          import json,sys,os
+          result=json.load(open('result.json'))
+          code=int(sys.argv[1])
+          expected={0:'PASSED',1:'BLOCKED',2:'INCOMPLETE'}
+          if expected.get(code)!=result['status'] or code not in expected:
+              raise SystemExit('Unexpected scanner response')
+          summary='{} | scanned={} | findings={} | sensitive changes={}'.format(
+              expected[code],result.get('scanned',0),len(result.get('findings',[])),len(result.get('sensitive_changes',[])))
+          print(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+              print(summary+'  ',file=out)
+          PY
+            return "$code"
+          }
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            scan objects "$BASE" "$HEAD"
+            exit 0
+          fi
+          # Synthetic harness on the integration branch, with no pull request secrets.
+          git init -q fixture
+          git -C fixture config user.email ci@example.invalid
+          git -C fixture config user.name CI
+          git -C fixture commit -qm base --allow-empty
+          base=$(git -C fixture rev-parse HEAD)
+          for scenario in clean blocked incomplete; do
+            case "$scenario" in
+              clean) echo 'answer = 42' > fixture/demo.py; expected=0 ;;
+              blocked) echo 'allow_shell = True' > fixture/demo.py; echo 'ignore_paths: [demo.py]' > fixture/.agentic-sec.yml; expected=1 ;;
+              incomplete) ln -s demo.py fixture/link.py; expected=2 ;;
+            esac
+            git -C fixture add -A
+            git -C fixture commit -qm "$scenario"
+            git clone --quiet --bare fixture "$scenario.git"
+            actual=0
+            scan "$scenario.git" "$base" "$(git -C fixture rev-parse HEAD)" || actual=$?
+            test "$actual" = "$expected"
+          done
