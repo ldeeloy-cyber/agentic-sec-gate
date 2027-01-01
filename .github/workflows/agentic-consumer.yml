@@ -30,7 +30,7 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/gate.lock"
           echo 'fail_on: [HIGH, CRITICAL]' > "$RUNNER_TEMP/gate.yml"
       - name: Fetch candidate as Git objects only
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.repository == 'ldeeloy-cyber/agentic-sec-gate'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,6 +39,11 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            PR_NUMBER=27
+            BASE=0e2a3d05cfc15219eb0feefb072415b347cfc26e
+            HEAD=e47641a8774bbea94b29301098adf20115ae14bd
+          fi
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$BASE" =~ ^[a-f0-9]{40}$ && "$HEAD" =~ ^[a-f0-9]{40}$ ]]
           git init --bare -q "$RUNNER_TEMP/objects"
           git -C "$RUNNER_TEMP/objects" -c credential.helper='!gh auth git-credential' fetch \
@@ -75,6 +80,13 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             scan objects "$BASE" "$HEAD"
             exit 0
+          fi
+          if [[ "$GITHUB_REPOSITORY" == ldeeloy-cyber/agentic-sec-gate ]]; then
+            historical=0
+            scan objects "$(git -C objects rev-parse refs/gate/base)" "$(git -C objects rev-parse refs/gate/head)" || historical=$?
+            [[ "$historical" == 0 || "$historical" == 1 ]]
+            python -I -c 'import json; r=json.load(open("result.json")); assert r["scanned"]>0'
+            echo "Historical PR replay exit code: $historical"
           fi
           # Synthetic harness on the integration branch, with no pull request secrets.
           git init -q fixture
